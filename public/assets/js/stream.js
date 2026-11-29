@@ -24,6 +24,14 @@ function updateStreamUi(stream) {
 	document.getElementById('stream-source').textContent = stream.source ? `source ${stream.source}` : 'source unknown';
 	document.getElementById('stream-checked').textContent = stream.checkedAt ? `checked ${new Date(stream.checkedAt).toLocaleTimeString()}` : 'not checked';
 	document.getElementById('stream-note').textContent = stream.note || (stream.degraded ? 'Using fallback while discovery is degraded.' : 'Auto-discovery is active.');
+	const official = document.getElementById('stream-official');
+	if (official) {
+		let url;
+		try { url = new URL(stream.officialUrl); } catch { /* default official source */ }
+		const isNasa = url?.protocol === 'https:' && ['www.nasa.gov', 'plus.nasa.gov'].includes(url.hostname);
+		official.href = isNasa ? url.href : 'https://www.nasa.gov/live/';
+		official.textContent = url?.hostname === 'plus.nasa.gov' ? 'Watch this event on NASA+' : 'Watch on NASA';
+	}
 }
 
 function resetPlayerHost() {
@@ -78,7 +86,7 @@ function loadVideo(videoId) {
 		},
 		events: {
 			onReady: event => {
-				setOverlay('Live signal acquired', false);
+					setOverlay('', false);
 				event.target.mute();
 				event.target.playVideo();
 			},
@@ -108,13 +116,13 @@ async function refreshStream(reason = 'Refreshing stream metadata', showProgress
 	const stream = await getStream();
 	updateStreamUi(stream);
 	const mode = stream.status === 'live' ? 'good' : stream.status === 'fallback' ? 'warn' : 'muted';
-	setStatus(`Video: ${stream.status || 'unavailable'}`, mode);
+	setStatus(`Video: ${stream.status === 'event' ? 'mission coverage' : stream.status || 'unavailable'}`, mode);
 	if (stream.status === 'fallback' && stream.embedUrl) {
 		loadEmbedUrl(stream.embedUrl);
 		setOverlay('Fallback channel signal loaded', false);
 	} else if (stream.videoId) {
 		loadVideo(stream.videoId);
-		setOverlay(stream.status === 'live' ? 'Live signal acquired' : 'Fallback signal loaded', false);
+		setOverlay('', false);
 	} else if (stream.embedUrl) {
 		loadEmbedUrl(stream.embedUrl);
 		setOverlay('Fallback channel signal loaded', false);

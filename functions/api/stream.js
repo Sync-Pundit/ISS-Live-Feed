@@ -2,6 +2,7 @@ import { json } from '../_shared/utils.js';
 
 const NASA_HANDLE = '@NASA';
 const STREAM_KEY = 'nasa-iss-live';
+const MANUAL_EVENT_KEY = 'nasa-manual-event';
 const MAX_AGE_MS = 45 * 60 * 1000;
 const STATION_TITLE = /\b(?:international space station|space station|iss)\b/i;
 const CAMERA_TITLE = /\b(?:live|views?|camera|feed)\b/i;
@@ -33,8 +34,9 @@ async function youtube(apiKey, resource, params, fetcher) {
 	if (!response.ok) {
 		const body = await response.json().catch(() => ({}));
 		const reported = body.error?.errors?.[0]?.reason;
-		const reason = ['accessNotConfigured', 'keyInvalid', 'quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded', 'ipRefererBlocked'].includes(reported)
-			? reported : `http_${response.status}`;
+		const allowed = ['accessNotConfigured', 'keyInvalid', 'quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded', 'ipRefererBlocked', 'forbidden', 'authError', 'insufficientPermissions', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED', 'API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_NOT_FOUND', 'SERVICE_DISABLED', 'CONSUMER_INVALID', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED'];
+		const detail = body.error?.details?.map(item => item.reason).find(reason => allowed.includes(reason));
+		const reason = detail || (allowed.includes(reported) ? reported : `http_${response.status}`);
 		throw new Error(`YouTube ${resource} failed: ${reason}`);
 	}
 	return response.json();
@@ -95,6 +97,28 @@ export async function refreshLiveStream(env, fetcher = fetch) {
 }
 
 export async function onRequestGet({ env }) {
+	try {
+		const event = await env.STREAM_STATE?.get(MANUAL_EVENT_KEY, 'json');
+		const startsAt = Date.parse(event?.startsAt);
+		const expiresAt = Date.parse(event?.expiresAt);
+		const officialUrl = event?.officialUrl && new URL(event.officialUrl);
+		if (event && /^[\w-]{11}$/.test(event.videoId) && Number.isFinite(startsAt) && Number.isFinite(expiresAt)
+			&& startsAt < expiresAt && Date.now() < expiresAt
+			&& officialUrl?.protocol === 'https:' && officialUrl.hostname === 'plus.nasa.gov') {
+			return json({
+				videoId: event.videoId, embedUrl: null,
+				title: String(event.title || 'NASA mission coverage').slice(0, 200),
+				source: 'NASA+ official event · manual selection',
+				status: Date.now() < startsAt ? 'scheduled' : 'event',
+				officialUrl: officialUrl.href, checkedAt: event.checkedAt,
+				startsAt: event.startsAt, liftoffAt: event.liftoffAt, expiresAt: event.expiresAt,
+				manual: true,
+				note: String(event.note || 'Official event selected manually; live playback is not independently verified.').slice(0, 500)
+			}, { cacheControl: 'no-store' });
+		}
+	} catch {
+		console.error('NASA manual event unavailable; using station discovery state.');
+	}
 	let state;
 	try {
 		state = await env.STREAM_STATE?.get(STREAM_KEY, 'json');
