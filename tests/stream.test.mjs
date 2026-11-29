@@ -105,3 +105,53 @@ test('missing or rejected keys never publish a video or reveal the key', async (
 		console.error = originalError;
 	}
 });
+
+test('manual mission selection survives discovery refresh and never claims verified live playback', async () => {
+	const now = Date.now();
+	const event = {
+		videoId: 'YLrybIli73I', title: 'Cygnus XL CRS-25 launch',
+		officialUrl: 'https://plus.nasa.gov/scheduled-video/launch/',
+		startsAt: new Date(now + 60000).toISOString(),
+		expiresAt: new Date(now + 3600000).toISOString(), checkedAt: new Date(now).toISOString()
+	};
+	const values = new Map([['nasa-manual-event', event]]);
+	const env = { STREAM_STATE: {
+		get: async key => values.get(key),
+		put: async (key, value) => values.set(key, JSON.parse(value))
+	} };
+	await refreshLiveStream(env);
+	let result = await (await onRequestGet({ env })).json();
+	assert.equal(result.videoId, event.videoId);
+	assert.equal(result.status, 'scheduled');
+	assert.equal(result.manual, true);
+	event.startsAt = new Date(now - 60000).toISOString();
+	result = await (await onRequestGet({ env })).json();
+	assert.equal(result.status, 'event');
+	assert.notEqual(result.status, 'live');
+	event.expiresAt = new Date(now - 1000).toISOString();
+	result = await (await onRequestGet({ env })).json();
+	assert.equal(result.status, 'unavailable');
+	assert.equal(result.videoId, null);
+});
+
+test('manual events reject a foreign official source and malformed video identity', async () => {
+	for (const invalid of [{ officialUrl: 'https://example.com/' }, { videoId: 'bad.video!' }]) {
+		const event = { videoId: 'YLrybIli73I', officialUrl: 'https://plus.nasa.gov/',
+			startsAt: new Date(Date.now() - 1000).toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(), ...invalid };
+		const env = { STREAM_STATE: { get: async key => key === 'nasa-manual-event' ? event : null } };
+		assert.equal((await (await onRequestGet({ env })).json()).videoId, null);
+	}
+});
+
+test('Google key restriction diagnostics are retained without logging provider messages or secrets', async () => {
+	const logs = [];
+	const original = console.error;
+	console.error = (...args) => logs.push(args.join(' '));
+	try {
+		await refreshLiveStream({ YOUTUBE_API_KEY: 'private-test-key', STREAM_STATE: storage() }, async () => Response.json({
+			error: { message: 'private-test-key must not be logged', details: [{ reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }] }
+		}, { status: 403 }));
+		assert.match(logs[0], /API_KEY_HTTP_REFERRER_BLOCKED/);
+		assert.doesNotMatch(logs.join(' '), /private-test-key/);
+	} finally { console.error = original; }
+});
