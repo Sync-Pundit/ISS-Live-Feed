@@ -155,3 +155,14 @@ test('Google key restriction diagnostics are retained without logging provider m
 		assert.doesNotMatch(logs.join(' '), /private-test-key/);
 	} finally { console.error = original; }
 });
+
+test('station view bypasses manual coverage without deleting it or making provider calls', async () => {
+	const manual = { videoId: 'YLrybIli73I', officialUrl: 'https://plus.nasa.gov/',
+		startsAt: new Date(Date.now() - 1000).toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString() };
+	const keys = [];
+	const env = { STREAM_STATE: { get: async key => { keys.push(key); return key === 'nasa-manual-event' ? manual : null; } } };
+	const result = await (await onRequestGet({ env, request: new Request('https://iss.example/api/stream?view=station') })).json();
+	assert.equal(result.videoId, null);
+	assert.deepEqual(keys, ['nasa-iss-live']);
+	assert.equal((await (await onRequestGet({ env })).json()).manual, true);
+});

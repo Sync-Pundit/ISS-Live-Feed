@@ -1,0 +1,126 @@
+import { getEvents } from './api.js';
+import { selectBroadcast } from './stream.js';
+import { broadcastState, filterEvents, formatEventTime, matchingVideos, safePublicUrl } from './event-model.js';
+
+let catalog = { events: [], status: 'pending' };
+let visibleLimit = 12;
+let refreshing = false;
+const labels = { 'reported-live': 'Live reported', scheduled: 'Scheduled', past: 'Past coverage window', unconfirmed: 'Live status unconfirmed', stale: 'Status out of date' };
+
+function element(tag, value, className) {
+	const node = document.createElement(tag);
+	if (value) node.textContent = value;
+	if (className) node.className = className;
+	return node;
+}
+
+function sourceLink(video) {
+	const link = element('a', 'Open source', 'event-source-link');
+	link.href = safePublicUrl(video.url);
+	link.target = '_blank';
+	link.rel = 'noopener noreferrer';
+	return link;
+}
+
+function filters() {
+	return { query: document.getElementById('events-search').value,
+		type: document.getElementById('events-type').value,
+		language: document.getElementById('events-language').value,
+		coverage: document.getElementById('events-coverage').value,
+		videosOnly: !document.getElementById('events-without-video').checked };
+}
+
+function options(id, entries) {
+	const select = document.getElementById(id);
+	const selected = select.value;
+	select.replaceChildren(select.options[0]);
+	for (const [value, label] of entries) {
+		const option = element('option', label);
+		option.value = value;
+		select.appendChild(option);
+	}
+	select.value = [...select.options].some(option => option.value === selected) ? selected : '';
+}
+
+function render() {
+	const container = document.getElementById('events-list');
+	const selected = filters();
+	const matches = filterEvents(catalog.events, selected);
+	container.replaceChildren();
+	const status = document.getElementById('events-status');
+	const state = catalog.status === 'ok' ? 'Schedule available' : catalog.status === 'degraded' ? 'Schedule partly out of date or incomplete'
+		: catalog.status === 'pending' ? 'Waiting for the first schedule check' : 'Schedule temporarily unavailable';
+	status.textContent = `${state}. ${matches.length} matching events · ${catalog.events.length} indexed.`;
+	document.getElementById('events-note').textContent = catalog.note || 'Schedules and broadcasts can change.';
+	document.getElementById('events-checked').textContent = catalog.checkedAt
+		? `Checked ${new Date(catalog.checkedAt).toLocaleString()}` : 'Not checked yet';
+	if (!matches.length) {
+		container.appendChild(element('p', catalog.status === 'pending' || catalog.status === 'unavailable'
+			? 'The schedule is not available yet. Featured coverage and the station view remain separate.'
+			: catalog.status === 'degraded' ? 'No matches in the currently available records. Some coverage is missing or out of date.'
+				: 'No matching broadcasts in this catalog. Try another search, or include events without a published video.', 'event-empty'));
+	}
+	for (const event of matches.slice(0, visibleLimit)) {
+		const card = element('article', null, 'event-card');
+		card.appendChild(element('p', [event.category, event.operator].filter(Boolean).join(' · '), 'event-category'));
+		card.appendChild(element('h3', event.title));
+		card.appendChild(element('p', formatEventTime(event), 'event-time'));
+		if (event.lastUpdated) card.appendChild(element('small', `Source updated ${new Date(event.lastUpdated).toLocaleDateString()}`, 'event-source-updated'));
+		if (event.stale) card.appendChild(element('p', 'Schedule out of date · check the broadcaster', 'event-stale'));
+		const videos = matchingVideos(event, selected);
+		if (!videos.length) card.appendChild(element('p', 'A video link has not been published in this catalog.', 'event-empty'));
+		for (const video of videos) {
+			if (!safePublicUrl(video.url)) continue;
+			const row = element('div', null, 'event-broadcast');
+			const details = element('div');
+			details.appendChild(element('strong', video.publisher || video.domain));
+			const coverage = video.coverage === 'official' ? 'Official' : video.coverage === 'independent' ? 'Independent' : 'Public source';
+			details.appendChild(element('span', `${coverage} · ${video.languageName} · ${labels[broadcastState(video, event.stale)]}`, 'event-broadcast-meta'));
+			details.appendChild(element('small', video.domain));
+			row.appendChild(details);
+			const actions = element('div', null, 'event-actions');
+			if (video.videoId) {
+				const button = element('button', 'Watch here', 'control-button');
+				button.type = 'button';
+				button.setAttribute('aria-label', `Watch ${event.title} with ${video.publisher || video.domain}`);
+				button.addEventListener('click', () => {
+					selectBroadcast(event, video);
+					document.getElementById('signal').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+				});
+				actions.appendChild(button);
+			}
+			actions.appendChild(sourceLink(video));
+			row.appendChild(actions);
+			card.appendChild(row);
+		}
+		container.appendChild(card);
+	}
+	document.getElementById('events-more').hidden = matches.length <= visibleLimit;
+}
+
+async function refresh() {
+	if (refreshing) return;
+	refreshing = true;
+	try {
+		const next = await getEvents();
+		if (next.status === 'unavailable' && catalog.events.length && !next.events?.length) {
+			catalog = { ...catalog, status: 'degraded', note: 'The latest schedule check failed. Previously loaded broadcasts may have changed.',
+				events: catalog.events.map(event => ({ ...event, stale: true })) };
+		} else catalog = { ...next, events: Array.isArray(next.events) ? next.events : [] };
+		options('events-type', [...new Set(catalog.events.map(event => event.category))].sort().map(value => [value, value]));
+		const languages = new Map(catalog.events.flatMap(event => event.videos.map(video => [video.language, video.languageName])));
+		options('events-language', [...languages].sort((a, b) => a[1].localeCompare(b[1])));
+		render();
+		window.dispatchEvent(new CustomEvent('iss-events-updated', { detail: catalog.events }));
+	} finally { refreshing = false; }
+}
+
+export async function initEvents() {
+	for (const id of ['events-search', 'events-type', 'events-language', 'events-coverage', 'events-without-video']) {
+		document.getElementById(id).addEventListener(id === 'events-search' ? 'input' : 'change', () => { visibleLimit = 12; render(); });
+	}
+	document.getElementById('events-more').addEventListener('click', () => { visibleLimit += 12; render(); });
+	window.addEventListener('iss-refresh-events', refresh);
+	setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 2 * 60 * 1000);
+	return refresh();
+}

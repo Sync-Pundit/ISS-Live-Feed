@@ -41,11 +41,24 @@ The player reports `scheduled` before the coverage start and `event` during the 
 
 YouTube failures log only allowlisted provider reason codes, including Google API-key restriction codes. Provider error messages, request URLs and secret values are never logged.
 
+## International mission broadcasts
+
+Launch Library 2 supplies a separate, keyless ISS event catalog at `GET /api/events`. The same twice-hourly cron refreshes upcoming launches in ISS program 17 (`mode=detailed`, including webcast URLs) and upcoming events for space station 4. Agencies and operators are not restricted to NASA. The chooser searches mission names, operators and broadcasters and filters event type, language, and official or independent coverage. Events without video can be included explicitly.
+
+YouTube links can play in the existing panel. Other providers open directly at their published URL; the console does not iframe arbitrary providers. Selecting a broadcast affects only that browser session and survives ordinary metadata refreshes. **Featured coverage** returns to the expiring manual event, while **Station camera** reads `/api/stream?view=station` without deleting the manual selection. Scheduled discovery writes only the camera key.
+
+The public LL2 allowance is 15 requests/hour/IP. The server reads at most two pages per feed (four GETs per cycle, at most eight per hour on the existing schedule), caps each response at 2 MiB, validates pagination against the fixed endpoint and ISS filters, and spaces attempts by at least 25 minutes. HTTP 429 stops fanout and observes `Retry-After` (one-hour cooldown when absent). Visitors and the refresh button read only the shared `iss-event-catalog-v1` KV snapshot, so traffic does not multiply upstream calls. The initial cache must be seeded by an operator or the next cron; there is no public refresh/write route.
+
+Coverage becomes stale after 75 minutes or on a source failure, retaining the last available events and explicitly marking missing or truncated pages. Provisional year/month dates stay provisional. Live labels use each video's reported status, never an event-wide aggregate, and do not independently verify playback or embed permission. This catalog includes the broadcasts LL2 indexes; it is not an exhaustive search of every public ISS video. The NASA+ manual event remains independent, and a rejected YouTube discovery key does not prevent LL2 schedule refreshes.
+
+Validate with `node tests/events.test.mjs`, `node tests/broadcast-selection.test.mjs`, `node tests/stream.test.mjs`, `node tests/tle.test.mjs`, then the mirror and source coverage checks above.
+
 ## Public sources
 
 - [Where the ISS at](https://wheretheiss.at/w/developer) for the current ISS position and TLE fallback.
 - [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) for the primary TLE.
 - [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) for Earth imagery. Blue Marble is historical base imagery, not a live camera.
+- [The Space Devs / Launch Library 2](https://thespacedevs.com/llapi) for ISS launches, mission events and published broadcast alternatives.
 - [NASA](https://www.nasa.gov/international-space-station/space-station-visiting-vehicles/) for the visiting-vehicle summary.
 - [NOAA SWPC](https://www.swpc.noaa.gov/content/data-access) for Kp and GOES X-ray readings.
 - [NASA EONET](https://eonet.gsfc.nasa.gov/docs/v3) for a sample of open Earth events.

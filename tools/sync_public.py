@@ -7,7 +7,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 paths = [Path("index.html"), *(Path("assets") / path for path in [
     "css/app.css", "js/api.js", "js/app.js", "js/context.js", "js/map.js",
-    "js/orbit.js", "js/stream.js", "js/telemetry.js", "favicon.png",
+    "js/orbit.js", "js/stream.js", "js/telemetry.js", "js/events.js", "js/event-model.js", "favicon.png",
 ])]
 check = "--check" in sys.argv
 stale = []
