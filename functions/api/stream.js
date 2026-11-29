@@ -96,25 +96,28 @@ export async function refreshLiveStream(env, fetcher = fetch) {
 	return result;
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ env, request }) {
+	const stationOnly = request && new URL(request.url).searchParams.get('view') === 'station';
 	try {
-		const event = await env.STREAM_STATE?.get(MANUAL_EVENT_KEY, 'json');
-		const startsAt = Date.parse(event?.startsAt);
-		const expiresAt = Date.parse(event?.expiresAt);
-		const officialUrl = event?.officialUrl && new URL(event.officialUrl);
-		if (event && /^[\w-]{11}$/.test(event.videoId) && Number.isFinite(startsAt) && Number.isFinite(expiresAt)
-			&& startsAt < expiresAt && Date.now() < expiresAt
-			&& officialUrl?.protocol === 'https:' && officialUrl.hostname === 'plus.nasa.gov') {
-			return json({
-				videoId: event.videoId, embedUrl: null,
-				title: String(event.title || 'NASA mission coverage').slice(0, 200),
-				source: 'NASA+ official event · manual selection',
-				status: Date.now() < startsAt ? 'scheduled' : 'event',
-				officialUrl: officialUrl.href, checkedAt: event.checkedAt,
-				startsAt: event.startsAt, liftoffAt: event.liftoffAt, expiresAt: event.expiresAt,
-				manual: true,
-				note: String(event.note || 'Official event selected manually; live playback is not independently verified.').slice(0, 500)
-			}, { cacheControl: 'no-store' });
+		if (!stationOnly) {
+			const event = await env.STREAM_STATE?.get(MANUAL_EVENT_KEY, 'json');
+			const startsAt = Date.parse(event?.startsAt);
+			const expiresAt = Date.parse(event?.expiresAt);
+			const officialUrl = event?.officialUrl && new URL(event.officialUrl);
+			if (event && /^[\w-]{11}$/.test(event.videoId) && Number.isFinite(startsAt) && Number.isFinite(expiresAt)
+				&& startsAt < expiresAt && Date.now() < expiresAt
+				&& officialUrl?.protocol === 'https:' && officialUrl.hostname === 'plus.nasa.gov') {
+				return json({
+					videoId: event.videoId, embedUrl: null,
+					title: String(event.title || 'NASA mission coverage').slice(0, 200),
+					source: 'NASA+ official event · manual selection',
+					status: Date.now() < startsAt ? 'scheduled' : 'event',
+					officialUrl: officialUrl.href, checkedAt: event.checkedAt,
+					startsAt: event.startsAt, liftoffAt: event.liftoffAt, expiresAt: event.expiresAt,
+					manual: true,
+					note: String(event.note || 'Official event selected manually; live playback is not independently verified.').slice(0, 500)
+				}, { cacheControl: 'no-store' });
+			}
 		}
 	} catch {
 		console.error('NASA manual event unavailable; using station discovery state.');

@@ -112,6 +112,7 @@
 					<strong id="stream-title">Station video status pending</strong>
 					<p id="stream-note">Checking official video availability.</p>
 					<a id="stream-official" href="https://www.nasa.gov/live/" target="_blank" rel="noopener noreferrer">Watch on NASA</a>
+					<div class="video-view-controls"><button type="button" class="control-button" id="show-featured">Featured coverage</button><button type="button" class="control-button" id="show-station">Station camera</button><a href="#mission-events">Browse mission broadcasts</a></div>
 				</div>
 			</section>
 
@@ -177,6 +178,23 @@
 					</div>
 				</section>
 			</section>
+			<section class="panel events-panel" id="mission-events" aria-labelledby="events-title">
+				<div class="panel-head"><div><p class="panel-kicker">ISS / PUBLIC MISSION COVERAGE</p><h2 id="events-title">Choose your broadcast.</h2></div><span id="events-checked">Not checked yet</span></div>
+				<p class="events-intro">ISS launches, arrivals, departures and other mission events across agencies, operators and languages.</p>
+				<div class="event-filters">
+					<label>Search missions or broadcasters<input id="events-search" type="search" placeholder="Cygnus, Roscosmos, SpaceX…" aria-controls="events-list"></label>
+					<label>Event type<select id="events-type" aria-controls="events-list"><option value="">All event types</option></select></label>
+					<label>Language<select id="events-language" aria-controls="events-list"><option value="">All languages</option></select></label>
+					<label>Coverage<select id="events-coverage" aria-controls="events-list"><option value="">All coverage</option><option value="official">Official</option><option value="independent">Independent</option><option value="unclassified">Other public sources</option></select></label>
+				</div>
+				<label class="event-without-video"><input id="events-without-video" type="checkbox"> Include events without a published video</label>
+				<p id="events-status" role="status" aria-live="polite">Waiting for the first schedule check.</p>
+				<div id="events-list" class="events-list"></div>
+				<button id="events-more" class="control-button" type="button" hidden>Show more events</button>
+				<p id="events-note" class="event-catalog-note">Schedules and broadcasts can change. Source-reported live status does not verify playback.</p>
+				<a class="event-attribution" href="https://thespacedevs.com/llapi" target="_blank" rel="noopener noreferrer">Event data: The Space Devs · Launch Library 2</a>
+			</section>
+
 		</main>
 	</div>
 

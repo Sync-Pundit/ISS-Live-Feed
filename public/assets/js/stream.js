@@ -1,10 +1,15 @@
 import { getStream } from './api.js';
+import { broadcastState, safePublicUrl } from './event-model.js';
 
 let player = null;
 let currentVideoId = null;
 let currentEmbedUrl = null;
 let retryTimer = null;
 let pendingVideoId = null;
+let selectedBroadcast = null;
+let stationOnly = false;
+let lastStream = null;
+let selectionRevision = 0;
 
 function setStatus(label, mode = 'muted') {
 	const pill = document.getElementById('stream-status');
@@ -26,11 +31,10 @@ function updateStreamUi(stream) {
 	document.getElementById('stream-note').textContent = stream.note || (stream.degraded ? 'Using fallback while discovery is degraded.' : 'Auto-discovery is active.');
 	const official = document.getElementById('stream-official');
 	if (official) {
-		let url;
-		try { url = new URL(stream.officialUrl); } catch { /* default official source */ }
-		const isNasa = url?.protocol === 'https:' && ['www.nasa.gov', 'plus.nasa.gov'].includes(url.hostname);
-		official.href = isNasa ? url.href : 'https://www.nasa.gov/live/';
-		official.textContent = url?.hostname === 'plus.nasa.gov' ? 'Watch this event on NASA+' : 'Watch on NASA';
+		const safe = safePublicUrl(stream.officialUrl);
+		const url = safe && new URL(safe);
+		official.href = safe || 'https://www.nasa.gov/live/';
+		official.textContent = url?.hostname === 'plus.nasa.gov' ? 'Watch this event on NASA+' : `Open ${stream.publisher || url?.hostname || 'NASA'}`;
 	}
 }
 
@@ -39,7 +43,7 @@ function resetPlayerHost() {
 	if (!host) return null;
 	if (player?.destroy) player.destroy();
 	player = null;
-	host.innerHTML = '';
+	host.replaceChildren();
 	return host;
 }
 
@@ -74,7 +78,11 @@ function loadVideo(videoId) {
 		player.loadVideoById(videoId);
 		return;
 	}
-	player = new window.YT.Player('yt-player', {
+	const host = resetPlayerHost();
+	if (!host) return;
+	const target = document.createElement('div');
+	host.appendChild(target);
+	player = new window.YT.Player(target, {
 		videoId,
 		playerVars: {
 			autoplay: 1,
@@ -86,12 +94,15 @@ function loadVideo(videoId) {
 		},
 		events: {
 			onReady: event => {
-					setOverlay('', false);
+				setOverlay('', false);
 				event.target.mute();
 				event.target.playVideo();
 			},
 			onStateChange: event => {
-				if (event.data === window.YT.PlayerState.ENDED) scheduleRefresh('Stream ended. Searching for replacement.');
+				if (event.data === window.YT.PlayerState.ENDED) {
+					if (selectedBroadcast) setStatus('Video: playback ended');
+					else scheduleRefresh('Stream ended. Searching for replacement.');
+				}
 				if (event.data === window.YT.PlayerState.PLAYING) setOverlay('', false);
 			},
 			onError: () => {
@@ -108,15 +119,30 @@ function renderNoStreamSource() {
 	currentEmbedUrl = null;
 	const host = resetPlayerHost();
 	if (host) host.innerHTML = '<div class="video-empty"><span class="video-empty-orbit" aria-hidden="true"></span><span class="video-empty-kicker">OFF AIR HERE / EARTH STILL IN MOTION</span><strong>The view is between signals.</strong><p>The tracker remains live. NASA hosts the current station video and mission coverage.</p><a href="https://www.nasa.gov/live/" target="_blank" rel="noopener noreferrer">Watch on NASA ↗</a></div>';
+	const link = host?.querySelector('a');
+	if (link && safePublicUrl(lastStream?.officialUrl)) {
+		link.href = lastStream.officialUrl;
+		link.textContent = 'Open broadcast at source';
+		host.querySelector('p').textContent = 'This video cannot play here. You can still open the selected broadcaster directly.';
+	}
 	setOverlay('', false);
 }
 
 async function refreshStream(reason = 'Refreshing stream metadata', showProgress = true) {
 	if (showProgress) setOverlay(reason, true);
-	const stream = await getStream();
+	const revision = selectionRevision;
+	const stream = selectedBroadcast?.stream || await getStream(stationOnly ? 'station' : '');
+	if (revision !== selectionRevision) return stream;
+	showStream(stream);
+	return stream;
+}
+
+function showStream(stream) {
+	lastStream = stream;
 	updateStreamUi(stream);
 	const mode = stream.status === 'live' ? 'good' : stream.status === 'fallback' ? 'warn' : 'muted';
-	setStatus(`Video: ${stream.status === 'event' ? 'mission coverage' : stream.status || 'unavailable'}`, mode);
+	const labels = { event: 'mission coverage', 'reported-live': 'live reported', past: 'past coverage window', unconfirmed: 'live status unconfirmed', stale: 'status out of date' };
+	setStatus(`Video: ${labels[stream.status] || stream.status || 'unavailable'}`, mode);
 	if (stream.status === 'fallback' && stream.embedUrl) {
 		loadEmbedUrl(stream.embedUrl);
 		setOverlay('Fallback channel signal loaded', false);
@@ -129,7 +155,19 @@ async function refreshStream(reason = 'Refreshing stream metadata', showProgress
 	} else {
 		renderNoStreamSource();
 	}
-	return stream;
+}
+
+export function selectBroadcast(event, video) {
+	if (!video.videoId || !safePublicUrl(video.url)) return;
+	selectionRevision += 1;
+	clearTimeout(retryTimer);
+	selectedBroadcast = { eventId: event.id, url: video.url, stream: {
+		videoId: video.videoId, embedUrl: null, title: event.title, publisher: video.publisher,
+		source: video.publisher || video.domain, officialUrl: video.url, checkedAt: event.checkedAt,
+		status: broadcastState(video, event.stale),
+		note: `${video.coverage === 'official' ? 'Official' : video.coverage === 'independent' ? 'Independent' : 'Public'} coverage · ${video.languageName}. Live status is source-reported; playback is not independently verified.`
+	} };
+	showStream(selectedBroadcast.stream);
 }
 
 function scheduleRefresh(reason) {
@@ -140,7 +178,29 @@ function scheduleRefresh(reason) {
 }
 
 export async function initStream() {
-	document.getElementById('refresh-stream')?.addEventListener('click', () => refreshStream('Manual stream refresh'));
+	document.getElementById('refresh-stream')?.addEventListener('click', () => {
+		window.dispatchEvent(new Event('iss-refresh-events'));
+		refreshStream('Manual stream refresh');
+	});
+	for (const [id, station] of [['show-featured', false], ['show-station', true]]) {
+		document.getElementById(id)?.addEventListener('click', () => {
+			selectionRevision += 1;
+			clearTimeout(retryTimer);
+			selectedBroadcast = null; stationOnly = station;
+			refreshStream(station ? 'Checking station camera' : 'Checking featured coverage');
+		});
+	}
+	window.addEventListener('iss-events-updated', ({ detail }) => {
+		if (!selectedBroadcast) return;
+		const event = detail.find(item => item.id === selectedBroadcast.eventId);
+		const video = event?.videos.find(item => item.url === selectedBroadcast.url);
+		if (video) selectBroadcast(event, video);
+		else {
+			selectedBroadcast.stream.status = 'unconfirmed';
+			selectedBroadcast.stream.note = 'This source is no longer in the current schedule. Check the broadcaster for updates.';
+			showStream(selectedBroadcast.stream);
+		}
+	});
 	setInterval(() => {
 		if (document.visibilityState === 'visible') refreshStream('Checking station video', false);
 	}, 2 * 60 * 1000);

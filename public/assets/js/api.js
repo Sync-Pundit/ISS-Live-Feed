@@ -43,8 +43,12 @@ export async function fetchJson(url, fallback = null, options = {}) {
 	}
 }
 
-export function getStream() {
-	return fetchJson('/api/stream', FALLBACK_STREAM);
+export function getStream(view = '') {
+	return fetchJson(view === 'station' ? '/api/stream?view=station' : '/api/stream', FALLBACK_STREAM);
+}
+
+export function getEvents() {
+	return fetchJson('/api/events', { status: 'unavailable', events: [], sources: {}, note: 'Mission schedule temporarily unavailable.' });
 }
 
 export async function getIssState() {

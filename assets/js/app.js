@@ -3,6 +3,7 @@ import { initContextArtifacts, updateContextArtifact } from './context.js';
 import { initMap, renderEvents, updateMap } from './map.js';
 import { predictPasses } from './orbit.js';
 import { initStream } from './stream.js';
+import { initEvents } from './events.js';
 import { renderDockedVehicles, renderSpaceWeather, renderTelemetry } from './telemetry.js';
 
 const state = {
@@ -132,6 +133,7 @@ async function boot() {
 	initLocalPass();
 	refreshIssLoop();
 	runBackground(initStream, 'stream initialisation');
+	runBackground(initEvents, 'mission schedule');
 	runBackground(refreshTle, 'TLE refresh');
 	runBackground(refreshContext, 'mission context refresh');
 	setInterval(refreshTle, 2 * 60 * 60 * 1000);

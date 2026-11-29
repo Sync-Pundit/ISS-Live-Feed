@@ -1,0 +1,61 @@
+export function safePublicUrl(value) {
+	try {
+		const url = new URL(value);
+		const host = url.hostname.toLowerCase();
+		if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.') || host.includes(':') || /^[\d.]+$/.test(host)
+			|| /^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)
+			|| host.endsWith('.local') || host.endsWith('.localhost')) return null;
+		return url.href;
+	} catch { return null; }
+}
+
+export function youtubeVideoId(value) {
+	const safe = safePublicUrl(value);
+	if (!safe) return null;
+	const url = new URL(safe);
+	let id;
+	if (url.hostname === 'youtu.be') id = url.pathname.slice(1).split('/')[0];
+	else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'www.youtube-nocookie.com'].includes(url.hostname)) {
+		id = url.pathname === '/watch' ? url.searchParams.get('v') : url.pathname.match(/^\/(?:live|embed|shorts)\/([^/]+)/)?.[1];
+	}
+	return /^[\w-]{11}$/.test(id || '') ? id : null;
+}
+
+export function broadcastState(video, stale = false, now = Date.now()) {
+	if (stale) return 'stale';
+	if (video.liveReported === true) return 'reported-live';
+	if (Date.parse(video.startAt) > now) return 'scheduled';
+	if (Date.parse(video.endAt) <= now) return 'past';
+	return 'unconfirmed';
+}
+
+export function formatEventTime(event, locale) {
+	if (!event.date) return 'Date to be confirmed';
+	const date = new Date(event.date);
+	if (!Number.isFinite(date.getTime())) return 'Date to be confirmed';
+	const precision = event.precision?.toLowerCase();
+	if (precision === 'year') return `${date.getUTCFullYear()} · date to be confirmed`;
+	if (precision === 'quarter') return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()} · provisional`;
+	if (precision === 'month') return `${date.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })} · date to be confirmed`;
+	if (!['second', 'minute', 'hour', 'day'].includes(precision)) return 'Date to be confirmed';
+	const options = { year: 'numeric', month: 'short', day: 'numeric' };
+	if (precision !== 'day') Object.assign(options, { hour: '2-digit', timeZoneName: 'short', ...(['second', 'minute'].includes(precision) ? { minute: '2-digit' } : {}) });
+	return date.toLocaleString(locale, options);
+}
+
+export function matchingVideos(event, filters) {
+	return event.videos.filter(video => (!filters.language || video.language === filters.language)
+		&& (!filters.coverage || video.coverage === filters.coverage));
+}
+
+export function filterEvents(events, filters = {}) {
+	const query = String(filters.query || '').trim().toLocaleLowerCase();
+	return events.filter(event => {
+		if (filters.videosOnly && !event.videos.length) return false;
+		if (filters.type && event.category !== filters.type) return false;
+		if ((filters.language || filters.coverage) && !matchingVideos(event, filters).length) return false;
+		return !query || [event.title, event.description, event.operator, ...(event.countries || []),
+			...event.videos.flatMap(video => [video.publisher, video.title, video.languageName])]
+			.join(' ').toLocaleLowerCase().includes(query);
+	});
+}

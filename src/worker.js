@@ -4,9 +4,11 @@ import { onRequestGet as issTle } from '../functions/api/iss/tle.js';
 import { onRequestGet as dockedVehicles } from '../functions/api/docked-vehicles.js';
 import { onRequestGet as spaceWeather } from '../functions/api/space-weather.js';
 import { json } from '../functions/_shared/utils.js';
+import { onRequestGet as events, refreshIssEvents } from '../functions/api/events.js';
 
 const routes = new Map([
 	['/api/stream', stream],
+	['/api/events', events],
 	['/api/iss/state', issState],
 	['/api/iss/tle', issTle],
 	['/api/docked-vehicles', dockedVehicles],
@@ -29,6 +31,7 @@ const blockedAssetPaths = new Set([
 export default {
 	scheduled(_event, env, ctx) {
 		ctx.waitUntil(refreshLiveStream(env));
+		ctx.waitUntil(refreshIssEvents(env));
 	},
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
