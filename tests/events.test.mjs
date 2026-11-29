@@ -51,6 +51,8 @@ test('normalization excludes non-ISS launches and unsafe links without losing va
  item.vid_urls.push(item.vid_urls[0]);
  assert.equal(normalizeEvent(item, 'launches', checkedAt).videos.length, 2);
  assert.equal(safePublicUrl('https://a.localhost/'), null);
+ assert.equal(safePublicUrl('https://[::ffff:127.0.0.1]/'), null);
+ assert.equal(safePublicUrl('https://0.0.0.0/'), null);
  assert.equal(youtubeVideoId('https://youtube.com.attacker.org/watch?v=-UddWcF9BTM'), null);
  assert.equal(youtubeVideoId('https://youtu.be/-UddWcF9BTM'), '-UddWcF9BTM');
  assert.equal(youtubeVideoId('https://youtube.com/watch?v=bad'), null);
@@ -59,6 +61,7 @@ test('normalization excludes non-ISS launches and unsafe links without losing va
 test('provisional dates and missing live evidence never become firm dates or ended claims', () => {
  const event = normalizeEvent(launch(), 'launches', checkedAt);
  assert.equal(formatEventTime(event, 'en-US'), '2026 · date to be confirmed');
+ assert.equal(formatEventTime({ ...event, date: null, precision: 'Day' }, 'en-US'), 'Date to be confirmed');
  assert.match(formatEventTime({ ...event, precision: 'Month' }, 'en-US'), /December 2026.*confirmed/);
  assert.doesNotMatch(formatEventTime({ ...event, precision: 'Day' }, 'en-US'), /00:00/);
  assert.equal(broadcastState({ liveReported: false }, false, now), 'unconfirmed');

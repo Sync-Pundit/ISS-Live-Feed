@@ -2,7 +2,7 @@ export function safePublicUrl(value) {
 	try {
 		const url = new URL(value);
 		const host = url.hostname.toLowerCase();
-		if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.')
+		if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.') || host.includes(':') || /^[\d.]+$/.test(host)
 			|| /^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)
 			|| host.endsWith('.local') || host.endsWith('.localhost')) return null;
 		return url.href;
@@ -30,6 +30,7 @@ export function broadcastState(video, stale = false, now = Date.now()) {
 }
 
 export function formatEventTime(event, locale) {
+	if (!event.date) return 'Date to be confirmed';
 	const date = new Date(event.date);
 	if (!Number.isFinite(date.getTime())) return 'Date to be confirmed';
 	const precision = event.precision?.toLowerCase();
