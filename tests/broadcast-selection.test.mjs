@@ -45,6 +45,6 @@ test('a delayed station lookup cannot replace a chosen broadcast; switching keep
   selectBroadcast(event, video);
   assert.equal(nodes.get('yt-player'), host);
   assert.equal(host.children.length, 1);
-  assert.equal(players.length, 2);
+  assert.equal(players.length, 3); // failed camera automatically returned to catalog coverage
  } finally { Object.assign(globalThis, original); }
 });

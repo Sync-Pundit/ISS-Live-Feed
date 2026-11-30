@@ -21,6 +21,13 @@ function unavailable(note, checkedAt = new Date().toISOString()) {
 	};
 }
 
+function lastKnownStream(state, checkedAt, note) {
+	if (!/^[\w-]{11}$/.test(state?.videoId || '')) return null;
+	return { ...state, status: 'unconfirmed', degraded: true, checkedAt,
+		verifiedAt: state.verifiedAt || state.checkedAt,
+		note: `${note} Trying the last known station video; current live status is unconfirmed.` };
+}
+
 async function youtube(apiKey, resource, params, fetcher) {
 	const url = new URL(`https://www.googleapis.com/youtube/v3/${resource}`);
 	for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
@@ -76,6 +83,7 @@ export async function discoverLiveStream(apiKey, fetcher = fetch) {
 		status: 'live',
 		officialUrl: 'https://www.nasa.gov/live/',
 		checkedAt: new Date().toISOString(),
+		verifiedAt: new Date().toISOString(),
 		note: 'Live station camera verified on NASA’s channel.'
 	};
 }
@@ -91,6 +99,12 @@ export async function refreshLiveStream(env, fetcher = fetch) {
 			console.error('NASA video discovery:', error.message);
 			result = unavailable('Video discovery failed. Open NASA Live for the current station view.');
 		}
+	}
+	if (!result.videoId) {
+		try {
+			const previous = await env.STREAM_STATE.get(STREAM_KEY, 'json');
+			result = lastKnownStream(previous, result.checkedAt, result.note) || result;
+		} catch { /* discovery can still publish its explicit unavailable result */ }
 	}
 	await env.STREAM_STATE.put(STREAM_KEY, JSON.stringify(result));
 	return result;
@@ -131,7 +145,8 @@ export async function onRequestGet({ env, request }) {
 	if (!state) return json(unavailable('Waiting for the next station video check.', null), { cacheControl: 'no-store' });
 	const age = Date.now() - Date.parse(state.checkedAt);
 	if (state.status === 'live' && (!Number.isFinite(age) || age > MAX_AGE_MS)) {
-		return json(unavailable('Waiting for a fresh check of NASA’s live video.', state.checkedAt), { cacheControl: 'no-store' });
+		return json(lastKnownStream(state, state.checkedAt, 'Waiting for a fresh station video check.')
+			|| unavailable('Waiting for a fresh check of NASA’s live video.', state.checkedAt), { cacheControl: 'no-store' });
 	}
 	return json(state, { cacheControl: 'no-store' });
 }
