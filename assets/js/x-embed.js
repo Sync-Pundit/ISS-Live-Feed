@@ -88,24 +88,33 @@ export function closeXEmbed({ restoreFocus = false } = {}) {
 	session.mount.replaceChildren();
 	session.root.replaceChildren();
 	session.panel.hidden = true;
-	if (restoreFocus && session.returnFocus?.isConnected) session.returnFocus.focus();
+	if (restoreFocus) {
+		const replacement = [...document.querySelectorAll('button[data-x-event-id][data-x-source-url]')]
+			.find(button => button.dataset.xEventId === session.eventId && button.dataset.xSourceUrl === session.source.url
+				&& button.isConnected && !button.disabled);
+		const original = !session.missingSource && session.returnFocus?.isConnected ? session.returnFocus : null;
+		(replacement || original || document.getElementById('events-search'))?.focus();
+	}
 }
 
-function sourceDetails(session, event, video) {
+function sourceDetails(session) {
+	const { event, video, missingSource } = session;
 	const labels = { 'reported-live': 'Live reported by source', scheduled: 'Scheduled coverage', past: 'Past coverage window',
 		unconfirmed: 'Live status unconfirmed', stale: 'Source status out of date' };
 	const stale = event.stale || !Number.isFinite(Date.parse(event.checkedAt)) || Date.now() - Date.parse(event.checkedAt) > 75 * 60000;
 	document.getElementById('x-broadcast-title').textContent = event.title || 'Selected X broadcast';
-	document.getElementById('x-broadcast-meta').textContent = `${video.publisher || 'X'} · ${labels[broadcastState(video, stale)]}`;
-	session.eventId = event.id;
+	document.getElementById('x-broadcast-meta').textContent = missingSource ? 'X · Source no longer listed in the current schedule'
+		: `${video.publisher || 'X'} · ${labels[broadcastState(video, stale)]}`;
 }
 
 export function updateXEmbed(events) {
 	if (!active) return;
 	const event = events.find(event => event.id === active.eventId);
 	const video = event?.videos?.find(video => xEmbedSource(video.url)?.url === active.source.url);
-	if (video) sourceDetails(active, event, video);
-	else document.getElementById('x-broadcast-meta').textContent = 'X · Source no longer listed in the current schedule';
+	if (event) active.event = event;
+	if (video) active.video = video;
+	active.missingSource = !video;
+	sourceDetails(active);
 }
 
 // Called only by an explicit viewer action. Catalog refreshes never load X.
@@ -113,11 +122,23 @@ export function openXEmbed(event, video) {
 	const source = xEmbedSource(video?.url);
 	const panel = document.getElementById('x-broadcast-panel');
 	if (!source || !panel) return false;
-	if (active?.source.url === source.url && !active.failed) { panel.focus({ preventScroll: true }); return true; }
+	if (active?.source.url === source.url && active.eventId === event.id && !active.failed) {
+		active.event = event;
+		active.video = video;
+		active.missingSource = false;
+		sourceDetails(active);
+		panel.focus({ preventScroll: true });
+		return true;
+	}
+	return startXEmbed({ source, panel, event, video, returnFocus: document.activeElement, missingSource: false });
+}
+
+function startXEmbed({ source, panel, event, video, returnFocus, missingSource }) {
 	closeXEmbed();
-	const session = { source, panel, root: document.getElementById('x-broadcast-mount'), mount: document.createElement('div'),
+	const session = { source, panel, event, video, eventId: event.id, missingSource,
+		root: document.getElementById('x-broadcast-mount'), mount: document.createElement('div'),
 		status: document.getElementById('x-broadcast-status'), retry: document.getElementById('x-broadcast-retry'),
-		returnFocus: document.activeElement, rendered: false, failed: false };
+		returnFocus, rendered: false, failed: false };
 	active = session;
 	session.root.replaceChildren(session.mount);
 	session.observer = new MutationObserver(() => {
@@ -130,14 +151,12 @@ export function openXEmbed(event, video) {
 	session.retry.hidden = true;
 	session.retry.onclick = () => {
 		if (active !== session) return;
-		const returnFocus = session.returnFocus;
-		closeXEmbed();
-		openXEmbed(event, video);
-		if (active) active.returnFocus = returnFocus;
+		startXEmbed({ source: session.source, panel: session.panel, event: session.event, video: session.video,
+			returnFocus: session.returnFocus, missingSource: session.missingSource });
 	};
 	document.getElementById('x-broadcast-close').onclick = () => closeXEmbed({ restoreFocus: true });
 	document.getElementById('x-broadcast-source').href = source.url;
-	sourceDetails(session, event, video);
+	sourceDetails(session);
 	panel.hidden = false;
 	panel.focus({ preventScroll: true });
 	if (source.kind === 'broadcast') {

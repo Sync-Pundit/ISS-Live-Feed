@@ -13,7 +13,7 @@ async function harness(t) {
  const saved = Object.fromEntries(['document', 'window', 'MutationObserver', 'setTimeout', 'clearTimeout'].map(key => [key, globalThis[key]]));
  const timers = new Map();
  class Node {
-  constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.hidden = false; this.textContent = ''; this.isConnected = true; }
+  constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.hidden = false; this.textContent = ''; this.isConnected = true; }
   appendChild(child) { this.children.push(child); return child; }
   replaceChildren(...children) { this.children = children; }
   setAttribute(key, value) { this.attributes[key] = value; }
@@ -23,11 +23,13 @@ async function harness(t) {
   contains(node) { return node === this || this.children.some(child => child.contains(node)); }
   querySelectorAll(tag) { return this.children.flatMap(child => [...(child.tagName === tag.toUpperCase() ? [child] : []), ...child.querySelectorAll(tag)]); }
  }
- const nodes = new Map(['x-broadcast-panel', 'x-broadcast-mount', 'x-broadcast-status', 'x-broadcast-retry', 'x-broadcast-close', 'x-broadcast-source', 'x-broadcast-title', 'x-broadcast-meta', 'yt-player'].map(id => [id, new Node()]));
+ const nodes = new Map(['x-broadcast-panel', 'x-broadcast-mount', 'x-broadcast-status', 'x-broadcast-retry', 'x-broadcast-close', 'x-broadcast-source', 'x-broadcast-title', 'x-broadcast-meta', 'yt-player', 'events-search'].map(id => [id, new Node()]));
  nodes.get('x-broadcast-panel').hidden = true;
  const head = new Node('head'), opener = new Node('button');
  const observers = [];
- globalThis.document = { getElementById: id => nodes.get(id), createElement: tag => new Node(tag), head, activeElement: opener, documentElement: { dataset: { theme: 'dark' } } };
+ const catalogButtons = [];
+ globalThis.document = { getElementById: id => nodes.get(id), createElement: tag => new Node(tag), querySelectorAll: () => catalogButtons,
+  head, activeElement: opener, documentElement: { dataset: { theme: 'dark' } } };
  globalThis.window = {};
  globalThis.MutationObserver = class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} disconnect() { this.disconnected = true; } };
  globalThis.setTimeout = fn => { const id = Symbol(); timers.set(id, fn); return id; };
@@ -44,6 +46,7 @@ async function harness(t) {
   } } };
  }
  return { ...module, nodes, head, opener, observers, timers, mounts, quotes, listeners, install,
+  addCatalogButton(eventId, url) { const button = new Node('button'); button.dataset.xEventId = eventId; button.dataset.xSourceUrl = url; catalogButtons.push(button); return button; },
   async scriptReady(options) { install(options); head.children.at(-1).onload(); await tick(); },
   expire() { for (const fn of [...timers.values()]) fn(); timers.clear(); } };
 }
@@ -222,3 +225,55 @@ for (const state of ['broadcast-loaded', 'broadcast-timeout', 'post-script-error
   assert.equal(root.children.length, 0);
  });
 }
+
+test('Retry retains refreshed metadata instead of restoring an earlier reported-live label', async t => {
+ const h = await harness(t);
+ h.openXEmbed(mission, { ...broadcast(), liveReported: true });
+ h.nodes.get('x-broadcast-mount').querySelectorAll('iframe')[0].onload();
+ assert.match(h.nodes.get('x-broadcast-meta').textContent, /Live reported/);
+ h.updateXEmbed([{ ...mission, title: 'Updated mission title', stale: true,
+  videos: [{ ...broadcast(), publisher: 'Updated broadcaster', liveReported: false }] }]);
+ h.nodes.get('x-broadcast-retry').onclick();
+ assert.equal(h.nodes.get('x-broadcast-title').textContent, 'Updated mission title');
+ assert.match(h.nodes.get('x-broadcast-meta').textContent, /Updated broadcaster.*out of date/);
+ assert.doesNotMatch(h.nodes.get('x-broadcast-meta').textContent, /Live reported/);
+});
+
+test('Retry retains a missing-source warning until a later catalog actually lists the source again', async t => {
+ const h = await harness(t);
+ h.openXEmbed(mission, { ...broadcast(), liveReported: true });
+ h.nodes.get('x-broadcast-mount').querySelectorAll('iframe')[0].onload();
+ h.updateXEmbed([]);
+ h.nodes.get('x-broadcast-retry').onclick();
+ assert.match(h.nodes.get('x-broadcast-meta').textContent, /no longer listed/);
+ assert.equal(h.nodes.get('x-broadcast-source').href, first);
+ h.updateXEmbed([{ ...mission, videos: [broadcast()] }]);
+ h.nodes.get('x-broadcast-mount').querySelectorAll('iframe')[0].onload();
+ h.nodes.get('x-broadcast-retry').onclick();
+ assert.match(h.nodes.get('x-broadcast-meta').textContent, /unconfirmed/);
+ assert.doesNotMatch(h.nodes.get('x-broadcast-meta').textContent, /no longer listed/);
+});
+
+test('Close focuses the current replacement opener using both event and canonical source identity', async t => {
+ const h = await harness(t);
+ h.openXEmbed(mission, broadcast());
+ h.opener.isConnected = false;
+ h.addCatalogButton('other-mission', first);
+ h.addCatalogButton(mission.id, 'https://x.com/i/broadcasts/other');
+ const replacement = h.addCatalogButton(mission.id, first);
+ h.nodes.get('x-broadcast-close').onclick();
+ assert.equal(document.activeElement, replacement);
+});
+
+test('Close after a missing-source retry falls back to catalog search when no replacement opener exists', async t => {
+ const h = await harness(t);
+ h.openXEmbed(mission, broadcast());
+ h.opener.isConnected = false;
+ h.addCatalogButton('other-mission', first);
+ h.updateXEmbed([]);
+ h.expire();
+ h.nodes.get('x-broadcast-retry').focus();
+ h.nodes.get('x-broadcast-retry').onclick();
+ h.nodes.get('x-broadcast-close').onclick();
+ assert.equal(document.activeElement, h.nodes.get('events-search'));
+});

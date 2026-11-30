@@ -84,6 +84,10 @@ function render() {
 				const xLabel = xSource?.kind === 'post' ? 'Load X post' : 'Load X player';
 				const button = element('button', xSource ? xLabel : 'Watch here', 'control-button');
 				button.type = 'button';
+				if (xSource) {
+					button.dataset.xEventId = event.id;
+					button.dataset.xSourceUrl = xSource.url;
+				}
 				button.setAttribute('aria-label', `${xSource ? `${xLabel} for` : 'Watch'} ${event.title} with ${video.publisher || video.domain}`);
 				button.addEventListener('click', () => {
 					selectBroadcast(event, video);
