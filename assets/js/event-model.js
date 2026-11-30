@@ -39,6 +39,17 @@ export function playableVideoId(video) {
 		&& youtubeVideoId(evidence.playerUrl) === video.videoId ? video.videoId : null;
 }
 
+export function xEmbedSource(value) {
+	const safe = safePublicUrl(value);
+	if (!safe) return null;
+	const url = new URL(safe);
+	if (url.port || !['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(url.hostname)) return null;
+	const broadcast = url.pathname.match(/^\/i\/broadcasts\/([A-Za-z0-9]{1,64})\/?$/);
+	if (broadcast) return { kind: 'broadcast', id: broadcast[1], url: `https://x.com/i/broadcasts/${broadcast[1]}` };
+	const post = url.pathname.match(/^\/(?:[A-Za-z0-9_]{1,15}|i\/web)\/status\/(\d{1,20})\/?$/);
+	return post ? { kind: 'post', id: post[1], url: `https://x.com/i/web/status/${post[1]}` } : null;
+}
+
 export function broadcastState(video, stale = false, now = Date.now()) {
 	if (stale || video.playerResolution?.status === 'stale') return 'stale';
 	if (Date.parse(video.endAt) <= now) return 'past';
