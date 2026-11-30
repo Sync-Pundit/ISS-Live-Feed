@@ -1,5 +1,5 @@
 import { getStream } from './api.js';
-import { broadcastState, safePublicUrl, youtubeVideoId } from './event-model.js';
+import { broadcastState, safePublicUrl, playableVideoId } from './event-model.js';
 
 let player = null;
 let currentVideoId = null;
@@ -38,7 +38,7 @@ function broadcastStream(event, video) {
 function candidates() {
 	const rank = { 'reported-live': 0, unconfirmed: 1, stale: 2, past: 3, scheduled: 4 };
 	const broadcasts = catalogEvents.flatMap(event => (event.videos || []).flatMap(video => {
-		if (!video.videoId || youtubeVideoId(video.url) !== video.videoId) return [];
+		if (!playableVideoId(video)) return [];
 		return [{ ...broadcastStream(event, video), date: video.startAt || event.date }];
 	})).sort((a, b) => (rank[a.status] ?? 5) - (rank[b.status] ?? 5)
 		|| Math.abs(Date.parse(a.date) - Date.now()) - Math.abs(Date.parse(b.date) - Date.now()));
@@ -237,7 +237,7 @@ function showStream(stream) {
 }
 
 export function selectBroadcast(event, video) {
-	if (!video.videoId || youtubeVideoId(video.url) !== video.videoId) return;
+	if (!playableVideoId(video)) return;
 	selectionRevision += 1;
 	clearTimeout(retryTimer);
 	catalogEvents = [event, ...catalogEvents.filter(item => item.id !== event.id)];

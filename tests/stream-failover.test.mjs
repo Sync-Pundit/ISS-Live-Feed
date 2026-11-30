@@ -131,6 +131,32 @@ test('rejects external, malformed and mismatched video links and ranks reported 
 	assert.match(h.nodes.get('stream-status').innerHTML, /live reported/);
 });
 
+test('resolved NASA+ programmes can be selected and fail over without duplicating their YouTube mirror', async t => {
+	const h = await harness(t);
+	const nasaUrl = 'https://plus.nasa.gov/scheduled-video/launch/';
+	const nasa = video('coverage001', { url: nasaUrl, publisher: 'NASA+', liveReported: false,
+		endAt: new Date(Date.now() - 1000).toISOString(), playerResolution: { provider: 'NASA+', pageUrl: nasaUrl,
+			playerUrl: 'https://www.youtube.com/watch?v=coverage001', status: 'resolved', checkedAt: new Date().toISOString() } });
+	const event = mission([nasa, video('coverage001'), video('coverage002')]);
+	h.selectBroadcast(event, nasa);
+	assert.deepEqual(h.loaded, ['coverage001']);
+	assert.equal(h.nodes.get('stream-official').href, nasaUrl);
+	assert.match(h.nodes.get('stream-status').innerHTML, /past coverage window/);
+	h.error();
+	assert.deepEqual(h.loaded, ['coverage001', 'coverage002']);
+});
+
+test('automatic fallback includes resolved NASA+ pages and rejects unverified NASA+ video IDs', async t => {
+	const h = await harness(t);
+	const nasaUrl = 'https://plus.nasa.gov/video/earth-views/';
+	h.catalog([mission([video('coverage001', { url: nasaUrl }), video('coverage002', { url: nasaUrl,
+		playerResolution: { provider: 'NASA+', pageUrl: nasaUrl, playerUrl: 'https://youtu.be/coverage002',
+			status: 'stale', checkedAt: new Date().toISOString() } })])]);
+	assert.deepEqual(h.loaded, ['coverage002']);
+	assert.equal(h.nodes.get('stream-official').href, nasaUrl);
+	assert.match(h.nodes.get('stream-status').innerHTML, /status out of date/);
+});
+
 for (const button of ['show-featured', 'show-station']) {
 	for (const failure of ['error', 'ended']) {
 		test(`${failure} during a pending ${button} lookup does not discard the user's response`, async t => {
