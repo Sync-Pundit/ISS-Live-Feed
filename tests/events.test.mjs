@@ -66,6 +66,8 @@ test('provisional dates and missing live evidence never become firm dates or end
  assert.doesNotMatch(formatEventTime({ ...event, precision: 'Day' }, 'en-US'), /00:00/);
  assert.equal(broadcastState({ liveReported: false }, false, now), 'unconfirmed');
  assert.equal(broadcastState({ liveReported: true }, true, now), 'stale');
+ assert.equal(broadcastState({ liveReported: true,archived:true }, false, now), 'unconfirmed');
+ assert.equal(broadcastState({ liveReported: true,previouslyListed:true }, false, now), 'unconfirmed');
  assert.equal(broadcastState({ startAt: '2026-12-01T00:00:00Z' }, false, now), 'scheduled');
 });
 
@@ -148,3 +150,9 @@ test('partial newer pages replace duplicate older records while retaining missin
  assert.equal(snapshot.sources.launches.events[0].title, 'Updated mission');
  assert.equal(publicSnapshot(snapshot, now + 30 * 60000).events[0].stale, true);
 }));
+
+test('only explicit terminal upstream launch statuses confirm completion', () => {
+ for (const abbrev of ['Success','Failure','Partial Failure']) assert.equal(normalizeEvent({...launch(),status:{abbrev}},'launches',checkedAt).completed,true);
+ for (const abbrev of ['Go','TBC','TBD','Hold','In Flight',null]) assert.equal(normalizeEvent({...launch(),status:{abbrev}},'launches',checkedAt).completed,false);
+ assert.equal(normalizeEvent({...launch(),status:{abbrev:'Success'}},'events',checkedAt).completed,false);
+});

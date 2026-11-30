@@ -190,11 +190,20 @@
 			<section class="panel events-panel" id="mission-events" aria-labelledby="events-title">
 				<div class="panel-head"><div><p class="panel-kicker">ISS / PUBLIC MISSION COVERAGE</p><h2 id="events-title">Choose your broadcast.</h2></div><span id="events-checked">Not checked yet</span></div>
 				<p class="events-intro">ISS launches, arrivals, departures and other mission events across agencies, operators and languages.</p>
-				<div class="event-filters">
-					<label>Search missions or broadcasters<input id="events-search" type="search" placeholder="Cygnus, Roscosmos, SpaceX…" aria-controls="events-list"></label>
+				<div class="event-views" role="group" aria-label="Event view">
+                    <button class="control-button" data-event-view="upcoming" aria-pressed="true" type="button">Upcoming</button>
+                    <button class="control-button" data-event-view="tentative" aria-pressed="false" type="button">Tentative</button>
+                    <button class="control-button" data-event-view="archive" aria-pressed="false" type="button">Archive</button>
+                </div>
+                <p id="events-view-note" class="event-catalog-note">Dated missions and broadcasts, including the 24-hour grace window.</p>
+                <div class="event-filters">
+					<label>Search missions or broadcasters<input id="events-search" type="search" maxlength="120" placeholder="Cygnus, Roscosmos, SpaceX…" aria-controls="events-list"></label>
 					<label>Event type<select id="events-type" aria-controls="events-list"><option value="">All event types</option></select></label>
 					<label>Language<select id="events-language" aria-controls="events-list"><option value="">All languages</option></select></label>
-					<label>Coverage<select id="events-coverage" aria-controls="events-list"><option value="">All coverage</option><option value="official">Official</option><option value="independent">Independent</option><option value="unclassified">Other public sources</option></select></label>
+					<label>Broadcaster<select id="events-broadcaster" aria-controls="events-list"><option value="">All broadcasters</option></select></label>
+                    <label>From date<input id="events-from" type="date" aria-controls="events-list"></label>
+                    <label>Through date<input id="events-to" type="date" aria-controls="events-list"></label>
+                    <label>Coverage<select id="events-coverage" aria-controls="events-list"><option value="">All coverage</option><option value="official">Official</option><option value="independent">Independent</option><option value="unclassified">Other public sources</option></select></label>
 				</div>
 				<label class="event-without-video"><input id="events-without-video" type="checkbox"> Include events without a published video</label>
 				<p id="events-status" role="status" aria-live="polite">Waiting for the first schedule check.</p>
