@@ -6,7 +6,7 @@ An orbital observatory for following the International Space Station. The map, p
 
 - NASA Earth imagery with the current ISS fix, ground track, visibility footprint, and Earth event markers. **Day / Night** switches between archival Blue Marble and city-lights imagery; **ISS footprint** and **Earth events** independently show or hide overlays.
 - Position, altitude, speed, and source freshness in a compact instrument strip.
-- A station video panel that shows a clear off-air state instead of an invalid embed.
+- A video panel that automatically tries eligible station and catalog broadcasts before showing an off-air state.
 - Browser-local geometric pass predictions after a visitor chooses to share their location. These are **not** optical visibility forecasts.
 - Light and dark modes. The selected mode is stored in the visitor's browser.
 
@@ -31,7 +31,9 @@ Cloudflare can build and deploy the Worker directly from the connected GitHub re
 
 The core tracker requires no secret. Add a server-side `YOUTUBE_API_KEY` secret to enable station video discovery. The Worker resolves NASA's channel from its public handle, checks active broadcasts through the YouTube Data API, and embeds only a live, embeddable station camera. No current video ID or fallback title is configured. Remove the old `YOUTUBE_CHANNEL_IDS`, `YOUTUBE_FALLBACK_TITLE`, and `STREAM_CACHE_SECONDS` variables from Cloudflare after this version deploys.
 
-A Cloudflare Cron Trigger checks twice an hour and stores one shared result in Workers KV. Public requests only read that result. This keeps `search.list` to about 48 calls per day, below YouTube's default 100-call daily search allowance, and avoids one search per data center. The page stops calling a stream live after 45 minutes without a successful check. YouTube's push feed announces uploads and title or description edits, but does not guarantee a go-live event, so it cannot replace the scheduled check. If the API key is missing or discovery fails, the page links to [NASA Live](https://www.nasa.gov/live/).
+A Cloudflare Cron Trigger checks twice an hour and stores one shared result in Workers KV. Public requests only read that result. This keeps `search.list` to about 48 calls per day, below YouTube's default 100-call daily search allowance, and avoids one search per data center. The page stops calling a stream live after 45 minutes without a successful check, but retains the last known video as unconfirmed so the player can still try it. A failed discovery refresh also preserves that video and its original verification timestamp. YouTube's push feed announces uploads and title or description edits, but does not guarantee a go-live event, so it cannot replace the scheduled check.
+
+When station discovery has no usable video, the player automatically tries the mission broadcasts already loaded by the chooser. Playback errors and ended videos advance to another candidate, preferring another broadcaster for the selected mission. Duplicate video IDs are tried once; failed sources are skipped for ten minutes, including across metadata refreshes. An explicit selection can retry a source, and **Refresh status** clears the failure cooldown. A failed metadata check never removes an existing video. Stale, past and scheduled coverage keeps its source status instead of being called live. External-only links stay in the chooser; the empty state is used only after all known embeddable candidates have failed or none are listed. This fallback does not add provider discovery calls or change upstream quotas.
 
 ### Temporary mission coverage
 
@@ -51,7 +53,7 @@ The public LL2 allowance is 15 requests/hour/IP. The server reads at most two pa
 
 Coverage becomes stale after 75 minutes or on a source failure, retaining the last available events and explicitly marking missing or truncated pages. Provisional year/month dates stay provisional. Live labels use each video's reported status, never an event-wide aggregate, and do not independently verify playback or embed permission. This catalog includes the broadcasts LL2 indexes; it is not an exhaustive search of every public ISS video. The NASA+ manual event remains independent, and a rejected YouTube discovery key does not prevent LL2 schedule refreshes.
 
-Validate with `node tests/events.test.mjs`, `node tests/broadcast-selection.test.mjs`, `node tests/stream.test.mjs`, `node tests/tle.test.mjs`, then the mirror and source coverage checks above.
+Validate with `node --test tests/*.test.mjs`, then the mirror and source coverage checks above.
 
 ## Public sources
 

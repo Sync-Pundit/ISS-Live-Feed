@@ -73,13 +73,27 @@ test('stores one scheduled result and serves it without another YouTube call', a
 	assert.equal(calls.length, 3);
 });
 
-test('does not serve a live claim after its verification expires', async () => {
+test('retains an expired station video as unconfirmed so playback can still be tried', async () => {
 	const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-	const env = { STREAM_STATE: storage({ ...station('old', 'ISS live camera'), videoId: 'old', status: 'live', checkedAt: old }) };
+	const env = { STREAM_STATE: storage({ videoId: 'oldcamera01', status: 'live', checkedAt: old }) };
 	const response = await onRequestGet({ env });
 	const result = await response.json();
-	assert.equal(result.status, 'unavailable');
-	assert.equal(result.videoId, null);
+	assert.equal(result.status, 'unconfirmed');
+	assert.equal(result.videoId, 'oldcamera01');
+	assert.equal(result.verifiedAt, old);
+	assert.equal(result.degraded, true);
+});
+
+test('failed scheduled discovery retains the last camera without refreshing its verified timestamp', async () => {
+	const verifiedAt = new Date(Date.now() - 3600000).toISOString();
+	const env = { STREAM_STATE: storage({ videoId: 'oldcamera01', status: 'live', checkedAt: verifiedAt }) };
+	const first = await refreshLiveStream(env);
+	assert.equal(first.videoId, 'oldcamera01');
+	assert.equal(first.status, 'unconfirmed');
+	assert.equal(first.verifiedAt, verifiedAt);
+	const second = await refreshLiveStream(env);
+	assert.equal(second.verifiedAt, verifiedAt);
+	assert.equal((await (await onRequestGet({ env })).json()).videoId, 'oldcamera01');
 });
 
 test('missing or rejected keys never publish a video or reveal the key', async () => {

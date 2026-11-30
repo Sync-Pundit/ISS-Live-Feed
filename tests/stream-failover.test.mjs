@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+let serial = 0;
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const unavailable = { status: 'unavailable', title: 'Station unavailable', videoId: null };
+const video = (id, extra = {}) => ({ videoId: id, url: `https://youtu.be/${id}`, publisher: id,
+	languageName: 'English', coverage: 'official', ...extra });
+const mission = (videos, extra = {}) => ({ id: 'launch:1', title: 'Mission coverage', checkedAt: new Date().toISOString(), videos, ...extra });
+
+async function harness(t, initial = unavailable, apiReady = true) {
+	const saved = Object.fromEntries(['window', 'document', 'fetch', 'setInterval', 'setTimeout', 'clearTimeout'].map(key => [key, globalThis[key]]));
+	class Element extends EventTarget {
+		children = []; innerHTML = ''; textContent = '';
+		classList = { toggle() {} };
+		replaceChildren(...children) { this.children = children; this.innerHTML = ''; }
+		appendChild(child) { this.children.push(child); }
+		querySelector() { return new Element(); }
+	}
+	const nodes = new Map(['stream-status', 'video-overlay', 'stream-title', 'stream-source', 'stream-checked', 'stream-note', 'stream-official', 'yt-player', 'refresh-stream', 'show-featured', 'show-station'].map(id => [id, new Element()]));
+	const players = [], loaded = [], requests = [], intervals = [], timeouts = new Map();
+	let response = initial;
+	const window = new EventTarget(); window.location = { origin: 'https://iss.example' };
+	const yt = { PlayerState: { ENDED: 0, PLAYING: 1 }, Player: class {
+		constructor(target, options) { this.options = options; players.push(this); loaded.push(options.videoId); }
+		destroy() { this.destroyed = true; }
+	} };
+	if (apiReady) window.YT = yt;
+	Object.assign(globalThis, { window, document: { getElementById: id => nodes.get(id), createElement: () => new Element(), visibilityState: 'visible' },
+		fetch: async url => { requests.push(url); return Response.json(response); },
+		setInterval: callback => { intervals.push(callback); return intervals.length; },
+		setTimeout: callback => { const id = Symbol(); timeouts.set(id, callback); return id; }, clearTimeout: id => timeouts.delete(id) });
+	t.after(() => Object.assign(globalThis, saved));
+	const module = await import(`../assets/js/stream.js?failover=${serial++}`);
+	await module.initStream();
+	return { ...module, nodes, players, loaded, requests, intervals, timeouts,
+		catalog(events) { const event = new Event('iss-events-updated'); event.detail = events; window.dispatchEvent(event); },
+		ready() { window.YT = yt; window.onYouTubeIframeAPIReady(); },
+		respond(value) { response = value; },
+		error() { players.at(-1).options.events.onError(); },
+		ended() { players.at(-1).options.events.onStateChange({ data: 0 }); }
+	};
+}
+
+test('failed station discovery automatically uses a stale listed broadcast without calling providers', async t => {
+	const h = await harness(t);
+	h.catalog([mission([video('coverage001')], { stale: true })]);
+	assert.deepEqual(h.loaded, ['coverage001']);
+	assert.match(h.nodes.get('stream-status').innerHTML, /status out of date/);
+	assert.match(h.nodes.get('stream-note').textContent, /alternative broadcast/);
+	assert.equal(h.nodes.get('stream-official').href, 'https://youtu.be/coverage001');
+	assert.deepEqual(h.requests, ['/api/stream']);
+	assert.equal(h.nodes.get('yt-player').innerHTML, '');
+});
+
+test('tries distinct alternatives before the empty state, suppressing failures across metadata refreshes', async t => {
+	const h = await harness(t, { status: 'live', videoId: 'station0001' });
+	const event = mission([video('coverage001'), video('coverage001'), video('coverage002')]);
+	h.catalog([event]);
+	assert.deepEqual(h.loaded, ['station0001']);
+	h.error();
+	assert.deepEqual(h.loaded, ['station0001', 'coverage001']);
+	h.catalog([event]); // does not resurrect the failed station or restart healthy coverage
+	await h.intervals[0]();
+	await tick();
+	assert.deepEqual(h.loaded, ['station0001', 'coverage001']);
+	h.error();
+	assert.deepEqual(h.loaded, ['station0001', 'coverage001', 'coverage002']);
+	h.error();
+	assert.match(h.nodes.get('yt-player').innerHTML, /between signals/);
+	assert.equal(h.timeouts.size, 1);
+	h.catalog([event]);
+	assert.equal(h.loaded.length, 3);
+});
+
+test('selected mission failures prefer another broadcaster for that mission and recover when new candidates arrive', async t => {
+	const h = await harness(t);
+	const event = mission([video('coverage001'), video('coverage002')]);
+	h.selectBroadcast(event, event.videos[0]);
+	h.error();
+	assert.deepEqual(h.loaded, ['coverage001', 'coverage002']);
+	h.error();
+	assert.match(h.nodes.get('yt-player').innerHTML, /between signals/);
+	h.catalog([event, mission([video('coverage003')], { id: 'event:2' })]);
+	assert.equal(h.loaded.at(-1), 'coverage003');
+});
+
+test('ended coverage switches to another eligible source and stale player callbacks are ignored', async t => {
+	const h = await harness(t, { status: 'live', videoId: 'station0001' });
+	h.catalog([mission([video('coverage001')])]);
+	const oldPlayer = h.players[0];
+	h.ended();
+	assert.equal(h.loaded.at(-1), 'coverage001');
+	oldPlayer.options.events.onError();
+	assert.equal(h.loaded.length, 2);
+	assert.equal(h.nodes.get('yt-player').innerHTML, '');
+});
+
+test('a failed metadata check preserves the current video with an unconfirmed label', async t => {
+	const h = await harness(t, { status: 'live', videoId: 'station0001' });
+	h.respond(unavailable);
+	await h.intervals[0]();
+	await tick();
+	assert.deepEqual(h.loaded, ['station0001']);
+	assert.equal(h.players[0].destroyed, undefined);
+	assert.match(h.nodes.get('stream-status').innerHTML, /live status unconfirmed/);
+});
+
+test('catalogs arriving before the YouTube API still load when the API becomes ready', async t => {
+	const h = await harness(t, unavailable, false);
+	h.catalog([mission([video('coverage001')])]);
+	assert.equal(h.loaded.length, 0);
+	h.ready();
+	assert.deepEqual(h.loaded, ['coverage001']);
+});
+
+test('rejects external, malformed and mismatched video links and ranks reported live before scheduled', async t => {
+	const h = await harness(t);
+	h.catalog([mission([
+		video('coverage001', { url: 'https://example.com/watch?v=coverage001' }),
+		video('coverage002', { url: 'javascript:alert(1)' }),
+		video('coverage003', { url: 'https://youtu.be/coverage004' }),
+		video('coverage005', { startAt: new Date(Date.now() + 3600000).toISOString() }),
+		video('coverage006', { liveReported: true })
+	])]);
+	assert.deepEqual(h.loaded, ['coverage006']);
+	assert.match(h.nodes.get('stream-status').innerHTML, /live reported/);
+});

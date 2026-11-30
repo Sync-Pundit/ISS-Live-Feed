@@ -1,5 +1,5 @@
 import { getStream } from './api.js';
-import { broadcastState, safePublicUrl } from './event-model.js';
+import { broadcastState, safePublicUrl, youtubeVideoId } from './event-model.js';
 
 let player = null;
 let currentVideoId = null;
@@ -10,6 +10,74 @@ let selectedBroadcast = null;
 let stationOnly = false;
 let lastStream = null;
 let selectionRevision = 0;
+let preferredStream = null;
+let catalogEvents = [];
+let playerRevision = 0;
+const failedSources = new Map();
+const FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+
+function streamKey(stream) {
+	return stream?.videoId ? `video:${stream.videoId}` : stream?.embedUrl ? `embed:${stream.embedUrl}` : null;
+}
+
+function broadcastStream(event, video) {
+	return {
+		videoId: video.videoId, embedUrl: null, title: event.title, publisher: video.publisher,
+		source: video.publisher || video.domain, officialUrl: video.url, checkedAt: event.checkedAt,
+		eventId: event.id, status: broadcastState(video, event.stale),
+		note: `${video.coverage === 'official' ? 'Official' : video.coverage === 'independent' ? 'Independent' : 'Public'} coverage · ${video.languageName || 'Unspecified language'}. Live status is source-reported; playback is not independently verified.`
+	};
+}
+
+function candidates() {
+	const rank = { 'reported-live': 0, unconfirmed: 1, stale: 2, past: 3, scheduled: 4 };
+	const broadcasts = catalogEvents.flatMap(event => (event.videos || []).flatMap(video => {
+		if (!video.videoId || youtubeVideoId(video.url) !== video.videoId) return [];
+		return [{ ...broadcastStream(event, video), date: video.startAt || event.date }];
+	})).sort((a, b) => (rank[a.status] ?? 5) - (rank[b.status] ?? 5)
+		|| Math.abs(Date.parse(a.date) - Date.now()) - Math.abs(Date.parse(b.date) - Date.now()));
+	const sameEvent = selectedBroadcast ? broadcasts.filter(stream => stream.eventId === selectedBroadcast.eventId) : [];
+	const seen = new Set();
+	return [selectedBroadcast?.stream, ...sameEvent, preferredStream, ...broadcasts].filter(stream => {
+		const key = streamKey(stream);
+		if (!key || seen.has(key)) return false;
+		seen.add(key);
+		if ((failedSources.get(key) || 0) > Date.now()) return false;
+		failedSources.delete(key);
+		return true;
+	});
+}
+
+function showAvailableStream(preserveCurrent = false) {
+	const available = candidates();
+	const currentKey = streamKey(lastStream);
+	if (preserveCurrent && (currentVideoId || pendingVideoId || currentEmbedUrl)
+		&& (failedSources.get(currentKey) || 0) <= Date.now()) {
+		const current = available.find(stream => streamKey(stream) === currentKey);
+		showStream(current || { ...lastStream, status: 'unconfirmed',
+			note: 'Video retained while the latest source check is unavailable. Current live status is unconfirmed.' });
+		return true;
+	}
+	if (available.length) {
+		const stream = available[0];
+		showStream(stream === selectedBroadcast?.stream || stream === preferredStream ? stream : {
+			...stream, note: `Showing an alternative broadcast. ${stream.note}`
+		});
+		return true;
+	}
+	if (lastStream || preferredStream) updateStreamUi(lastStream || preferredStream);
+	setStatus('Video: unavailable', 'warn');
+	renderNoStreamSource();
+	return false;
+}
+
+function rejectCurrentStream() {
+	const key = streamKey(lastStream);
+	if (key) failedSources.set(key, Date.now() + FAILURE_COOLDOWN_MS);
+	selectionRevision += 1;
+	clearTimeout(retryTimer);
+	if (!showAvailableStream()) scheduleRefresh('Checking for another broadcast');
+}
 
 function setStatus(label, mode = 'muted') {
 	const pill = document.getElementById('stream-status');
@@ -41,6 +109,7 @@ function updateStreamUi(stream) {
 function resetPlayerHost() {
 	const host = document.getElementById('yt-player');
 	if (!host) return null;
+	playerRevision += 1;
 	if (player?.destroy) player.destroy();
 	player = null;
 	host.replaceChildren();
@@ -74,12 +143,9 @@ function loadVideo(videoId) {
 	if (player && currentVideoId === videoId) return;
 	currentEmbedUrl = null;
 	currentVideoId = videoId;
-	if (player?.loadVideoById) {
-		player.loadVideoById(videoId);
-		return;
-	}
 	const host = resetPlayerHost();
 	if (!host) return;
+	const revision = playerRevision;
 	const target = document.createElement('div');
 	host.appendChild(target);
 	player = new window.YT.Player(target, {
@@ -94,20 +160,21 @@ function loadVideo(videoId) {
 		},
 		events: {
 			onReady: event => {
+				if (revision !== playerRevision) return;
 				setOverlay('', false);
 				event.target.mute();
 				event.target.playVideo();
 			},
 			onStateChange: event => {
+				if (revision !== playerRevision) return;
 				if (event.data === window.YT.PlayerState.ENDED) {
-					if (selectedBroadcast) setStatus('Video: playback ended');
-					else scheduleRefresh('Stream ended. Searching for replacement.');
+					rejectCurrentStream();
 				}
 				if (event.data === window.YT.PlayerState.PLAYING) setOverlay('', false);
 			},
 			onError: () => {
-				setStatus('Video unavailable', 'warn');
-				renderNoStreamSource();
+				if (revision !== playerRevision) return;
+				rejectCurrentStream();
 			}
 		}
 	});
@@ -133,7 +200,8 @@ async function refreshStream(reason = 'Refreshing stream metadata', showProgress
 	const revision = selectionRevision;
 	const stream = selectedBroadcast?.stream || await getStream(stationOnly ? 'station' : '');
 	if (revision !== selectionRevision) return stream;
-	showStream(stream);
+	if (!selectedBroadcast) preferredStream = stream;
+	showAvailableStream(true);
 	return stream;
 }
 
@@ -148,7 +216,7 @@ function showStream(stream) {
 		setOverlay('Fallback channel signal loaded', false);
 	} else if (stream.videoId) {
 		loadVideo(stream.videoId);
-		setOverlay('', false);
+		if (!pendingVideoId) setOverlay('', false);
 	} else if (stream.embedUrl) {
 		loadEmbedUrl(stream.embedUrl);
 		setOverlay('Fallback channel signal loaded', false);
@@ -158,15 +226,12 @@ function showStream(stream) {
 }
 
 export function selectBroadcast(event, video) {
-	if (!video.videoId || !safePublicUrl(video.url)) return;
+	if (!video.videoId || youtubeVideoId(video.url) !== video.videoId) return;
 	selectionRevision += 1;
 	clearTimeout(retryTimer);
-	selectedBroadcast = { eventId: event.id, url: video.url, stream: {
-		videoId: video.videoId, embedUrl: null, title: event.title, publisher: video.publisher,
-		source: video.publisher || video.domain, officialUrl: video.url, checkedAt: event.checkedAt,
-		status: broadcastState(video, event.stale),
-		note: `${video.coverage === 'official' ? 'Official' : video.coverage === 'independent' ? 'Independent' : 'Public'} coverage · ${video.languageName}. Live status is source-reported; playback is not independently verified.`
-	} };
+	catalogEvents = [event, ...catalogEvents.filter(item => item.id !== event.id)];
+	selectedBroadcast = { eventId: event.id, url: video.url, stream: broadcastStream(event, video) };
+	failedSources.delete(streamKey(selectedBroadcast.stream));
 	showStream(selectedBroadcast.stream);
 }
 
@@ -179,6 +244,7 @@ function scheduleRefresh(reason) {
 
 export async function initStream() {
 	document.getElementById('refresh-stream')?.addEventListener('click', () => {
+		failedSources.clear();
 		window.dispatchEvent(new Event('iss-refresh-events'));
 		refreshStream('Manual stream refresh');
 	});
@@ -187,19 +253,26 @@ export async function initStream() {
 			selectionRevision += 1;
 			clearTimeout(retryTimer);
 			selectedBroadcast = null; stationOnly = station;
-			refreshStream(station ? 'Checking station camera' : 'Checking featured coverage');
+			const revision = selectionRevision;
+			getStream(station ? 'station' : '').then(stream => {
+				if (revision !== selectionRevision) return;
+				preferredStream = stream;
+				showAvailableStream();
+			});
 		});
 	}
 	window.addEventListener('iss-events-updated', ({ detail }) => {
-		if (!selectedBroadcast) return;
-		const event = detail.find(item => item.id === selectedBroadcast.eventId);
-		const video = event?.videos.find(item => item.url === selectedBroadcast.url);
-		if (video) selectBroadcast(event, video);
-		else {
-			selectedBroadcast.stream.status = 'unconfirmed';
-			selectedBroadcast.stream.note = 'This source is no longer in the current schedule. Check the broadcaster for updates.';
-			showStream(selectedBroadcast.stream);
+		catalogEvents = Array.isArray(detail) ? detail : [];
+		if (selectedBroadcast) {
+			const event = catalogEvents.find(item => item.id === selectedBroadcast.eventId);
+			const video = event?.videos.find(item => item.url === selectedBroadcast.url);
+			if (video) selectedBroadcast.stream = broadcastStream(event, video);
+			else {
+				selectedBroadcast.stream.status = 'unconfirmed';
+				selectedBroadcast.stream.note = 'This source is no longer in the current schedule. Check the broadcaster for updates.';
+			}
 		}
+		showAvailableStream(true);
 	});
 	setInterval(() => {
 		if (document.visibilityState === 'visible') refreshStream('Checking station video', false);
