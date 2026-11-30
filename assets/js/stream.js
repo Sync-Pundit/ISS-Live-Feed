@@ -20,6 +20,11 @@ function streamKey(stream) {
 	return stream?.videoId ? `video:${stream.videoId}` : stream?.embedUrl ? `embed:${stream.embedUrl}` : null;
 }
 
+function canTryStream(stream) {
+	const key = streamKey(stream);
+	return Boolean(key) && (failedSources.get(key) || 0) <= Date.now();
+}
+
 function broadcastStream(event, video) {
 	return {
 		videoId: video.videoId, embedUrl: null, title: event.title, publisher: video.publisher,
@@ -42,7 +47,7 @@ function candidates() {
 		const key = streamKey(stream);
 		if (!key || seen.has(key)) return false;
 		seen.add(key);
-		if ((failedSources.get(key) || 0) > Date.now()) return false;
+		if (!canTryStream(stream)) return false;
 		failedSources.delete(key);
 		return true;
 	});
@@ -74,7 +79,6 @@ function showAvailableStream(preserveCurrent = false) {
 function rejectCurrentStream() {
 	const key = streamKey(lastStream);
 	if (key) failedSources.set(key, Date.now() + FAILURE_COOLDOWN_MS);
-	selectionRevision += 1;
 	clearTimeout(retryTimer);
 	if (!showAvailableStream()) scheduleRefresh('Checking for another broadcast');
 }
@@ -201,7 +205,9 @@ async function refreshStream(reason = 'Refreshing stream metadata', showProgress
 	const stream = selectedBroadcast?.stream || await getStream(stationOnly ? 'station' : '');
 	if (revision !== selectionRevision) return stream;
 	if (!selectedBroadcast) preferredStream = stream;
-	showAvailableStream(true);
+	const replaceExpiredManual = !selectedBroadcast && lastStream?.manual
+		&& Date.parse(lastStream.expiresAt) <= Date.now() && canTryStream(preferredStream);
+	showAvailableStream(!replaceExpiredManual);
 	return stream;
 }
 
@@ -257,7 +263,7 @@ export async function initStream() {
 			getStream(station ? 'station' : '').then(stream => {
 				if (revision !== selectionRevision) return;
 				preferredStream = stream;
-				showAvailableStream();
+				showAvailableStream(!canTryStream(stream));
 			});
 		});
 	}

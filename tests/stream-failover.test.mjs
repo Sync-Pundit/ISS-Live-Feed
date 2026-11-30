@@ -27,7 +27,10 @@ async function harness(t, initial = unavailable, apiReady = true) {
 	} };
 	if (apiReady) window.YT = yt;
 	Object.assign(globalThis, { window, document: { getElementById: id => nodes.get(id), createElement: () => new Element(), visibilityState: 'visible' },
-		fetch: async url => { requests.push(url); return Response.json(response); },
+		fetch: async url => {
+			requests.push(url);
+			return Response.json(typeof response === 'function' ? await response(url) : response);
+		},
 		setInterval: callback => { intervals.push(callback); return intervals.length; },
 		setTimeout: callback => { const id = Symbol(); timeouts.set(id, callback); return id; }, clearTimeout: id => timeouts.delete(id) });
 	t.after(() => Object.assign(globalThis, saved));
@@ -126,3 +129,50 @@ test('rejects external, malformed and mismatched video links and ranks reported 
 	assert.deepEqual(h.loaded, ['coverage006']);
 	assert.match(h.nodes.get('stream-status').innerHTML, /live reported/);
 });
+
+for (const button of ['show-featured', 'show-station']) {
+	for (const failure of ['error', 'ended']) {
+		test(`${failure} during a pending ${button} lookup does not discard the user's response`, async t => {
+			const h = await harness(t, { status: 'live', videoId: 'station0001' });
+			h.catalog([mission([video('coverage001')])]);
+			let finish;
+			h.respond(() => new Promise(resolve => { finish = resolve; }));
+			h.nodes.get(button).dispatchEvent(new Event('click'));
+			assert.equal(typeof finish, 'function');
+			h[failure]();
+			assert.equal(h.loaded.at(-1), 'coverage001');
+			finish({ status: 'live', videoId: 'station0002', title: 'Requested replacement' });
+			await tick();
+			assert.equal(h.loaded.at(-1), 'station0002');
+			assert.equal(h.nodes.get('stream-title').textContent, 'Requested replacement');
+		});
+	}
+	test(`${button} preserves healthy playback when its metadata lookup has no usable source`, async t => {
+		const h = await harness(t, { status: 'live', videoId: 'station0001', title: 'Playing station' });
+		h.respond(unavailable);
+		h.nodes.get(button).dispatchEvent(new Event('click'));
+		await tick();
+		assert.deepEqual(h.loaded, ['station0001']);
+		assert.equal(h.players[0].destroyed, undefined);
+		assert.equal(h.nodes.get('stream-title').textContent, 'Playing station');
+		assert.match(h.nodes.get('stream-status').innerHTML, /live status unconfirmed/);
+		assert.equal(h.nodes.get('yt-player').innerHTML, '');
+	});
+}
+
+for (const hasReplacement of [true, false]) {
+	test(`an expired manual event ${hasReplacement ? 'yields to a usable station camera' : 'keeps playing when station metadata is unavailable'}`, async t => {
+		const expiresAt = new Date(Date.now() + 60000).toISOString();
+		const h = await harness(t, { status: 'event', videoId: 'mission0001', title: 'Manual mission', manual: true, expiresAt });
+		const now = Date.now;
+		Date.now = () => now() + 120000;
+		t.after(() => { Date.now = now; });
+		h.respond(hasReplacement ? { status: 'live', videoId: 'station0001', title: 'Station camera' } : unavailable);
+		await h.intervals[0]();
+		await tick();
+		assert.deepEqual(h.loaded, hasReplacement ? ['mission0001', 'station0001'] : ['mission0001']);
+		assert.equal(h.nodes.get('stream-title').textContent, hasReplacement ? 'Station camera' : 'Manual mission');
+		assert.equal(Boolean(h.players[0].destroyed), hasReplacement);
+		if (!hasReplacement) assert.match(h.nodes.get('stream-status').innerHTML, /live status unconfirmed/);
+	});
+}
