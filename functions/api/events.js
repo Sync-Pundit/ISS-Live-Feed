@@ -1,5 +1,6 @@
 import { json } from '../_shared/utils.js';
 import { safePublicUrl, youtubeVideoId } from '../../assets/js/event-model.js';
+import { refreshNasaPlus, nasaPlusEvents } from '../_shared/nasa-plus.js';
 
 export const EVENTS_KEY = 'iss-event-catalog-v1';
 const API = 'https://ll.thespacedevs.com/2.3.0/';
@@ -126,7 +127,8 @@ export async function refreshIssEvents(env, fetcher = fetch, now = Date.now()) {
 			console.warn(JSON.stringify({ event: 'iss_events_source_failed', source, reason }));
 		}
 	}
-	const snapshot = { schema_version: 'iss.events.v1', attemptedAt: checkedAt, retryAt, requests, sources };
+	const nasaPlus = await refreshNasaPlus(Object.values(sources).flatMap(source => list(source.events)), previous?.nasaPlus, fetcher, now);
+	const snapshot = { schema_version: 'iss.events.v1', attemptedAt: checkedAt, retryAt, requests, sources, nasaPlus };
 	await env.STREAM_STATE.put(EVENTS_KEY, JSON.stringify(snapshot));
 	return snapshot;
 }
@@ -147,7 +149,7 @@ export function publicSnapshot(snapshot, now = Date.now()) {
 	events.sort((a, b) => (Date.parse(a.date) || Infinity) - (Date.parse(b.date) || Infinity));
 	const healthy = events.length <= 100 && Object.values(sources).every(source => source.status === 'ok' && source.complete);
 	return { status: healthy ? 'ok' : events.length ? 'degraded' : 'unavailable', checkedAt: snapshot.attemptedAt,
-		events: events.slice(0, 100), sources, retryAt: snapshot.retryAt, truncated: events.length > 100,
+		events: nasaPlusEvents(events.slice(0, 100), snapshot.nasaPlus, now), sources, retryAt: snapshot.retryAt, truncated: events.length > 100,
 		note: healthy ? 'Schedules can change. Live labels are reported by the broadcaster; playback is not independently verified.'
 			: 'Some schedule coverage is stale or incomplete. Listed broadcasts may have changed.',
 		attribution: 'The Space Devs · Launch Library 2', sourceUrl: 'https://thespacedevs.com/llapi' };

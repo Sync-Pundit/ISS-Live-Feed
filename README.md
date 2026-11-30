@@ -55,6 +55,14 @@ The public LL2 allowance is 15 requests/hour/IP. The server reads at most two pa
 
 Coverage becomes stale after 75 minutes or on a source failure, retaining the last available events and explicitly marking missing or truncated pages. Provisional year/month dates stay provisional. Live labels use each video's reported status, never an event-wide aggregate, and do not independently verify playback or embed permission. This catalog includes the broadcasts LL2 indexes; it is not an exhaustive search of every public ISS video. The NASA+ manual event remains independent, and a rejected YouTube discovery key does not prevent LL2 schedule refreshes.
 
+### NASA+ programme players
+
+The catalog refresh also resolves NASA+ `/scheduled-video/…/` and `/video/…/` links already listed in the ISS catalog. It reads only the page's declared `main-video` YouTube player, then offers **Watch here** through the official YouTube embed. The NASA+ programme URL remains the source link. This association is not a fresh playback or live-status measurement; schedule, replay-window and stale labels remain in effect. Resolved programmes participate in the existing failover and share the same failure cooldown as their direct YouTube mirrors.
+
+NASA+ checks have a separate budget of at most four GETs per scheduled refresh (eight per hour), a ten-second timeout and a 1 MiB page limit. Only HTTPS `plus.nasa.gov` programme paths are fetched, without following redirects, credentials or tracking query strings. Up to 100 unique programme associations are cached inside the shared event snapshot, with one-hour refresh/cooldown and oldest-attempt-first rotation for deferred pages. A NASA HTTP 429 stops NASA fanout and honors `Retry-After`. Public API reads and the refresh button never fetch NASA pages. LL2 and station-discovery budgets are unchanged.
+
+Failed checks retain the last known association with its original timestamp and an out-of-date label. A successful page which changes its player replaces the association; one without a supported main player removes it. Other players, HLS fallback URLs, recommendations and script contents are not extracted or relayed. Unsupported programmes retain **Open source**. NASA remains credited as the broadcaster; the console does not imply NASA endorsement. This is not universal NASA+ player support and does not add a search of the NASA+ library.
+
 Validate with `node --test tests/*.test.mjs`, then the mirror and source coverage checks above.
 
 ## Public sources

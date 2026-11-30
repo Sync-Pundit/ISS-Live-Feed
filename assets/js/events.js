@@ -1,6 +1,6 @@
 import { getEvents } from './api.js';
 import { selectBroadcast } from './stream.js';
-import { broadcastState, filterEvents, formatEventTime, matchingVideos, safePublicUrl } from './event-model.js';
+import { broadcastState, filterEvents, formatEventTime, matchingVideos, safePublicUrl, playableVideoId } from './event-model.js';
 
 let catalog = { events: [], status: 'pending' };
 let visibleLimit = 12;
@@ -79,7 +79,7 @@ function render() {
 			details.appendChild(element('small', video.domain));
 			row.appendChild(details);
 			const actions = element('div', null, 'event-actions');
-			if (video.videoId) {
+			if (playableVideoId(video)) {
 				const button = element('button', 'Watch here', 'control-button');
 				button.type = 'button';
 				button.setAttribute('aria-label', `Watch ${event.title} with ${video.publisher || video.domain}`);

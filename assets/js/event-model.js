@@ -21,11 +21,29 @@ export function youtubeVideoId(value) {
 	return /^[\w-]{11}$/.test(id || '') ? id : null;
 }
 
+export function nasaPlusPageUrl(value) {
+	const safe = safePublicUrl(value);
+	if (!safe) return null;
+	const url = new URL(safe);
+	if (url.hostname !== 'plus.nasa.gov' || url.port || !/^\/(?:scheduled-video|video)\/[a-z0-9-]+\/?$/.test(url.pathname)) return null;
+	return `${url.origin}${url.pathname.replace(/\/?$/, '/')}`;
+}
+
+export function playableVideoId(video) {
+	if (!video?.videoId) return null;
+	if (youtubeVideoId(video.url) === video.videoId) return video.videoId;
+	const evidence = video.playerResolution;
+	const page = nasaPlusPageUrl(video.url);
+	return page && evidence?.provider === 'NASA+' && evidence.pageUrl === page
+		&& ['resolved', 'stale'].includes(evidence.status) && Number.isFinite(Date.parse(evidence.checkedAt))
+		&& youtubeVideoId(evidence.playerUrl) === video.videoId ? video.videoId : null;
+}
+
 export function broadcastState(video, stale = false, now = Date.now()) {
-	if (stale) return 'stale';
+	if (stale || video.playerResolution?.status === 'stale') return 'stale';
+	if (Date.parse(video.endAt) <= now) return 'past';
 	if (video.liveReported === true) return 'reported-live';
 	if (Date.parse(video.startAt) > now) return 'scheduled';
-	if (Date.parse(video.endAt) <= now) return 'past';
 	return 'unconfirmed';
 }
 
