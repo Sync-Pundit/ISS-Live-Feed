@@ -14,6 +14,12 @@
 			"id": "d1d9539494aa46d398a0931ed7afde2e"
 		}
 	],
+	"d1_databases": [{
+		"binding": "EVENT_HISTORY",
+		"database_name": "iss-event-history",
+		"database_id": "663ffe28-78cf-4e61-915e-27ac584b890a",
+		"migrations_dir": "migrations"
+	}],
 	"triggers": {
 		"crons": ["0,30 * * * *"]
 	},

@@ -53,6 +53,7 @@ export function xEmbedSource(value) {
 export function broadcastState(video, stale = false, now = Date.now()) {
 	if (stale || video.playerResolution?.status === 'stale') return 'stale';
 	if (Date.parse(video.endAt) <= now) return 'past';
+	if (video.previouslyListed || video.archived) return 'unconfirmed';
 	if (video.liveReported === true) return 'reported-live';
 	if (Date.parse(video.startAt) > now) return 'scheduled';
 	return 'unconfirmed';
@@ -74,7 +75,8 @@ export function formatEventTime(event, locale) {
 
 export function matchingVideos(event, filters) {
 	return event.videos.filter(video => (!filters.language || video.language === filters.language)
-		&& (!filters.coverage || video.coverage === filters.coverage));
+		&& (!filters.coverage || video.coverage === filters.coverage)
+		&& (!filters.broadcaster || (video.publisher || video.domain) === filters.broadcaster));
 }
 
 export function filterEvents(events, filters = {}) {
@@ -82,7 +84,9 @@ export function filterEvents(events, filters = {}) {
 	return events.filter(event => {
 		if (filters.videosOnly && !event.videos.length) return false;
 		if (filters.type && event.category !== filters.type) return false;
-		if ((filters.language || filters.coverage) && !matchingVideos(event, filters).length) return false;
+		if (filters.from && (!event.date || event.date.slice(0,10) < filters.from)) return false;
+		if (filters.to && (!event.date || event.date.slice(0,10) > filters.to)) return false;
+		if ((filters.language || filters.coverage || filters.broadcaster) && !matchingVideos(event, filters).length) return false;
 		return !query || [event.title, event.description, event.operator, ...(event.countries || []),
 			...event.videos.flatMap(video => [video.publisher, video.title, video.languageName])]
 			.join(' ').toLocaleLowerCase().includes(query);
