@@ -78,7 +78,7 @@ export async function refreshNasaPlus(events, previous = {}, fetcher = fetch, no
 		const attemptedAt = new Date(now).toISOString();
 		requests += 1;
 		try {
-			const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(10000),
+			const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(10000),
 				headers: { Accept: 'text/html', 'User-Agent': 'ISS-Live-Feed/1.0 (+https://iss.syncpundit.io/)' } });
 			if (response.status === 429) {
 				retryAt = retryAfter(response.headers.get('retry-after'), now);

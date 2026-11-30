@@ -100,7 +100,7 @@ export async function refreshIssEvents(env, fetcher = fetch, now = Date.now()) {
 			if (retryAt) throw new Error('rate_limit_cooldown');
 			while (url && pages < MAX_PAGES) {
 				requests += 1;
-				const response = await fetcher(url, { signal: AbortSignal.timeout(10000), redirect: 'error', headers: { Accept: 'application/json' } });
+				const response = await fetcher(url, { signal: AbortSignal.timeout(10000), redirect: 'manual', headers: { Accept: 'application/json' } });
 				if (response.status === 429) {
 					retryAt = retryTime(response.headers.get('retry-after'), now);
 					throw new Error('rate_limited');

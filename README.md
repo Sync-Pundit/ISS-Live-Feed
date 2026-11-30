@@ -84,3 +84,11 @@ Validate with `node --test tests/*.test.mjs`, then the mirror and source coverag
 - [NASA EONET](https://eonet.gsfc.nasa.gov/docs/v3) for a sample of open Earth events.
 
 Source availability and freshness are shown or described where the data is used. A failed feed must never be interpreted as zero events or zero docked vehicles.
+
+### Runtime verification
+
+Run `npm ci`, then `npm test` (Node 22 or newer). In addition to model and UI tests,
+this runs the actual catalog/NASA+ refresh modules inside a local Workers runtime
+with fixture responses and no provider requests. In Workers, use `redirect: 'manual'`
+and reject redirect responses; the browser/Node `redirect: 'error'` option is not
+supported at the edge. Public refresh buttons remain cache reads.

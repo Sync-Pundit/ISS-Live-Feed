@@ -41,7 +41,7 @@ test('reads the official main player without guessing from scripts, recommendati
 test('cached resolution supports playback while preserving NASA+ attribution and source-reported status', async () => {
  const calls = [];
  const cache = await refreshNasaPlus(events([pageUrl, `${pageUrl}?utm_source=ll2`]), {}, async (url, options) => {
-  calls.push(url); assert.equal(options.redirect, 'error'); assert.ok(options.signal);
+  calls.push(url); assert.equal(options.redirect, 'manual'); assert.ok(options.signal);
   return htmlResponse();
  }, now);
  assert.deepEqual(calls, [pageUrl]);
