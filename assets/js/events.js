@@ -1,6 +1,6 @@
 import { getEvents } from './api.js';
 import { selectBroadcast } from './stream.js';
-import { broadcastState, filterEvents, formatEventTime, matchingVideos, safePublicUrl, playableVideoId } from './event-model.js';
+import { broadcastState, filterEvents, formatEventTime, matchingVideos, safePublicUrl, playableVideoId, xEmbedSource } from './event-model.js';
 
 let catalog = { events: [], status: 'pending' };
 let visibleLimit = 12;
@@ -79,16 +79,19 @@ function render() {
 			details.appendChild(element('small', video.domain));
 			row.appendChild(details);
 			const actions = element('div', null, 'event-actions');
-			if (playableVideoId(video)) {
-				const button = element('button', 'Watch here', 'control-button');
+			const xSource = xEmbedSource(video.url);
+			if (playableVideoId(video) || xSource) {
+				const xLabel = xSource?.kind === 'post' ? 'Load X post' : 'Load X player';
+				const button = element('button', xSource ? xLabel : 'Watch here', 'control-button');
 				button.type = 'button';
-				button.setAttribute('aria-label', `Watch ${event.title} with ${video.publisher || video.domain}`);
+				button.setAttribute('aria-label', `${xSource ? `${xLabel} for` : 'Watch'} ${event.title} with ${video.publisher || video.domain}`);
 				button.addEventListener('click', () => {
 					selectBroadcast(event, video);
-					document.getElementById('signal').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+					document.getElementById(xSource ? 'x-broadcast-panel' : 'signal').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 				});
 				actions.appendChild(button);
 			}
+			if (xSource) details.appendChild(element('small', 'Loading shares browser and page information with X.'));
 			actions.appendChild(sourceLink(video));
 			row.appendChild(actions);
 			card.appendChild(row);

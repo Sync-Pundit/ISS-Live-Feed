@@ -157,6 +157,14 @@ test('automatic fallback includes resolved NASA+ pages and rejects unverified NA
 	assert.match(h.nodes.get('stream-status').innerHTML, /status out of date/);
 });
 
+test('catalog X links never enter automatic playback or interrupt a working YouTube player', async t => {
+	const h = await harness(t, { status: 'live', videoId: 'station0001' });
+	h.catalog([mission([{ url: 'https://x.com/i/broadcasts/2gqOaJVRyzQolq', publisher: 'X', liveReported: true }])]);
+	assert.deepEqual(h.loaded, ['station0001']);
+	assert.equal(h.players[0].destroyed, undefined);
+	assert.deepEqual(h.requests, ['/api/stream']);
+});
+
 for (const button of ['show-featured', 'show-station']) {
 	for (const failure of ['error', 'ended']) {
 		test(`${failure} during a pending ${button} lookup does not discard the user's response`, async t => {

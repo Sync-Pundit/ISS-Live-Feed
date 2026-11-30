@@ -1,5 +1,6 @@
 import { getStream } from './api.js';
-import { broadcastState, safePublicUrl, playableVideoId } from './event-model.js';
+import { broadcastState, safePublicUrl, playableVideoId, xEmbedSource } from './event-model.js';
+import { openXEmbed, closeXEmbed, updateXEmbed } from './x-embed.js';
 
 let player = null;
 let currentVideoId = null;
@@ -237,7 +238,9 @@ function showStream(stream) {
 }
 
 export function selectBroadcast(event, video) {
+	if (xEmbedSource(video.url)) { openXEmbed(event, video); return; }
 	if (!playableVideoId(video)) return;
+	closeXEmbed();
 	selectionRevision += 1;
 	clearTimeout(retryTimer);
 	catalogEvents = [event, ...catalogEvents.filter(item => item.id !== event.id)];
@@ -261,6 +264,7 @@ export async function initStream() {
 	});
 	for (const [id, station] of [['show-featured', false], ['show-station', true]]) {
 		document.getElementById(id)?.addEventListener('click', () => {
+			closeXEmbed();
 			selectionRevision += 1;
 			clearTimeout(retryTimer);
 			selectedBroadcast = null; stationOnly = station;
@@ -275,6 +279,7 @@ export async function initStream() {
 	}
 	window.addEventListener('iss-events-updated', ({ detail }) => {
 		catalogEvents = Array.isArray(detail) ? detail : [];
+		updateXEmbed(catalogEvents);
 		if (selectedBroadcast) {
 			const event = catalogEvents.find(item => item.id === selectedBroadcast.eventId);
 			const video = event?.videos.find(item => item.url === selectedBroadcast.url);

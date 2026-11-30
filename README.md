@@ -63,6 +63,14 @@ NASA+ checks have a separate budget of at most four GETs per scheduled refresh (
 
 Failed checks retain the last known association with its original timestamp and an out-of-date label. A successful page which changes its player replaces the association; one without a supported main player removes it. Other players, HLS fallback URLs, recommendations and script contents are not extracted or relayed. Unsupported programmes retain **Open source**. NASA remains credited as the broadcaster; the console does not imply NASA endorsement. This is not universal NASA+ player support and does not add a search of the NASA+ library.
 
+### X broadcast and post embeds
+
+Public X broadcasts offer **Load X player**, and public post links offer **Load X post**. This explicit action opens a separate viewer inside the video panel; the featured YouTube video keeps its existing player. Catalog load, filtering and refresh never initiate X embeds. The button discloses that loading shares browser/page information with X, and the viewer links to X's privacy documentation. Broadcasts use the official `studio.x.com/embed/broadcast/…` player with `dnt=true`. Posts load the official widget once on demand with `data-dnt="true"`. These options limit personalization, not all data collection or cookies.
+
+The console uses only validated public broadcast/post identifiers. The broadcast iframe route and its DNT parameter match X's deployed official broadcast widget; a corresponding post is not needed. Posts use constructed `twitter-tweet` markup and the official `https://platform.x.com/widgets.js` library. The console never injects returned oEmbed HTML, extracts media URLs, removes branding, proxies video, logs in or bypasses publisher restrictions. The public source remains available throughout. This route does not require adding X API credentials, server discovery calls or cron work.
+
+X has its own player controls and stays outside automatic source selection/failover. Its widget API exposes rendering events, not the YouTube playback/error lifecycle. A post render event is labelled only as an embed loaded; a broadcast iframe load is labelled as a player opened. Neither proves video playback, availability or live coverage. Source-reported, past-window and stale schedule labels remain separate. Loading has a twenty-second deadline with retry/source actions; an unacknowledged frame remains visible with an unconfirmed status. Broadcast retry remains available because cross-origin frame loads cannot reliably identify blocked/unplayable media. Closing or changing X sources detaches the old embed, and late callbacks cannot replace a newer selection. Choosing a YouTube broadcast, featured coverage or station camera closes the X viewer. The shared X post script remains loaded for the page after the first explicit post request.
+
 Validate with `node --test tests/*.test.mjs`, then the mirror and source coverage checks above.
 
 ## Public sources
