@@ -92,3 +92,91 @@ this runs the actual catalog/NASA+ refresh modules inside a local Workers runtim
 with fixture responses and no provider requests. In Workers, use `redirect: 'manual'`
 and reject redirect responses; the browser/Node `redirect: 'error'` option is not
 supported at the edge. Public refresh buttons remain cache reads.
+
+## Persistent event catalog
+
+`EVENT_HISTORY` is a dedicated D1 database. The existing half-hourly cron performs
+all upstream work; page visits, filters, **Refresh status** and change-history
+expansion make read-only requests to shared storage. There are no public ingestion
+or backfill triggers. Stable `launch:<upstream UUID>` and `event:<upstream ID>` keys
+prevent duplicate records. Each observed event, its broadcaster links and its
+meaningful revision commit in one D1 batch. A repeated observation changes
+last-seen time, but verification/edit timestamps alone do not create revisions.
+Removed broadcaster links remain marked **Previously listed · availability
+unknown**. Twenty recent revisions per event are available through **Recorded
+changes**. Videos are never copied or stored.
+
+The chooser has **Upcoming**, **Tentative** and **Archive** views with mission,
+date, event-type, broadcaster, language and coverage filters. Results are fetched
+in pages of 24 (a maximum offset of 10,000); bounded facet lists and a 1,000-link
+response ceiling explicitly expose truncation. Automatic video fallback continues
+to use the current KV schedule, independently of the view or filters. Archive
+replays require an explicit selection through the existing YouTube, NASA+ or X
+providers, and retain source/availability labels. Opening an archive does not
+replace a working video or populate automatic playback with historical events.
+
+Archive classification uses a confirmed terminal launch status, or a precise
+second/minute/hour/day date after a **24-hour grace period**. For day-only dates,
+that period begins at the end of the UTC day. The latter reason is labelled
+**completion unconfirmed**. Unknown, year, quarter and month dates stay tentative;
+an old edit timestamp is not an event date. Missing events, failed requests and
+truncated feeds never set a completed flag or delete history. Only records really
+observed on a fetched page update D1 last-seen time. On first use, the previous KV
+snapshot is imported with its original observation times before current records
+are persisted. Stored NASA+ player associations retain their dated evidence and
+become stale when no current association is available.
+
+### Historical coverage and request budget
+
+After complete, healthy upcoming-feed checks, one spare request slot may read a
+previous-feed page. Initial backfill covers the **365 days preceding its fixed
+start timestamp**, alternates launches/events, uses 20 records per page and stops
+after **20 pages per source** (at most 800 returned records). Cursors and coverage
+are durable. Reaching a cap is reported as incomplete coverage, not completion.
+The date range, progress and completion/cap status appear in the catalog note and
+API. This is a bounded initial seed, not an exhaustive archive or independent
+replay-availability check. Historical broadcaster changes can only be recorded
+when that record is observed again; archived videos are not polled or downloaded.
+
+Backfill uses the existing LL2 allowance: **at most four GETs per cron cycle,
+eight per hour**, at least 25 minutes between attempts. Upcoming pagination has
+priority; failed/incomplete sources defer backfill. All requests have a ten-second
+timeout and 2 MiB body cap, fixed-host/endpoint pagination validation, no followed
+redirects, and shared 429 cooldown. D1 atomically claims the next allowed attempt,
+so overlapping cron invocations and stale KV reads cannot multiply the budget.
+An unavailable durable budget guard stops upstream work and logs a bounded
+failure; it does not spend an uncertain quota. NASA+ retains its separate existing
+four-request budget. No extra model calls or external scheduler are used.
+
+### D1 setup and deployment
+
+The dedicated `iss-event-history` database in `wrangler.jsonc` has been provisioned
+with the idempotent schema in `migrations/0001_event_history.sql`. No event records
+were manually inserted and the running Worker was not changed during preparation.
+The connected repository deployment binds it when this change is merged. For a
+new account/environment, create its own D1 database, update the binding ID, and
+apply the migration before deployment:
+
+```sh
+npx wrangler@4 d1 migrations apply EVENT_HISTORY --remote
+```
+
+For local development use `--local` instead. Do not apply this migration to other
+applications' databases. Public `GET /api/events` remains the current KV catalog;
+`?view=upcoming|tentative|archive` reads D1, with optional `q`, `from`, `to`, `type`,
+`broadcaster`, `language`, `coverage`, `videosOnly=false` and `offset` parameters.
+`?changes=<stable event ID>` returns bounded revision metadata. Failures report
+unknown/degraded coverage, and current video playback remains independent.
+
+Validation includes the actual Workers/D1 runtime for atomic revision retention,
+precise-date/grace classification, failed-feed retention, duplicate cron claims,
+durable Retry-After, legacy timestamp preservation, shared-budget backfill and
+public query validation. UI integration was checked at 1280px and 390px with
+provider fixtures: all views/filters, pagination, recorded changes, explicit replay
+selection, empty results and preservation of automatic candidates. These fixture
+checks do not claim a fresh live-media observation.
+
+To repeat the browser fixture check with Python Playwright and Chromium installed,
+serve `public/` on `127.0.0.1:8793` and run `python3 tools/verify_event_history_ui.py`.
+The script writes screenshots and a summary to ignored `output/history-ui/`;
+`ISS_TEST_ORIGIN` and `ISS_TEST_CHROMIUM` override the local defaults.
