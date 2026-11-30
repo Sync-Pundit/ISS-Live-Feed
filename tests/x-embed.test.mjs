@@ -188,3 +188,37 @@ test('metadata updates never reload the widget and do not promote old source sta
  assert.match(h.nodes.get('x-broadcast-meta').textContent, /no longer listed/);
  assert.equal(h.mounts.length, 1);
 });
+
+for (const state of ['broadcast-loaded', 'broadcast-timeout', 'post-script-error']) {
+ test(`Retry replaces the ${state} session, renews its deadline and preserves the catalog focus target`, async t => {
+  const h = await harness(t);
+  const isPost = state === 'post-script-error';
+  h.openXEmbed(mission, broadcast(isPost ? post : first));
+  const root = h.nodes.get('x-broadcast-mount');
+  const previousMount = root.children[0];
+  const previousFrame = root.querySelectorAll('iframe')[0];
+  if (state === 'broadcast-loaded') previousFrame.onload();
+  else if (state === 'broadcast-timeout') h.expire();
+  else { h.head.children[0].onerror(); await tick(); }
+  assert.equal(h.timers.size, 0);
+  const retry = h.nodes.get('x-broadcast-retry');
+  retry.focus();
+  retry.onclick();
+  assert.notEqual(root.children[0], previousMount);
+  assert.ok(h.timers.size > 0, 'retry must start a new loading deadline');
+  assert.match(h.nodes.get('x-broadcast-status').textContent, /Loading/);
+  if (previousFrame) {
+   previousFrame.onload(); // stale callback cannot complete the new request
+   assert.match(h.nodes.get('x-broadcast-status').textContent, /Loading/);
+  }
+  if (isPost) await h.scriptReady();
+  else {
+   root.querySelectorAll('iframe')[0].onload();
+   // Repeated retry must retain the original opener, too.
+   retry.focus(); retry.onclick();
+  }
+  h.nodes.get('x-broadcast-close').onclick();
+  assert.equal(document.activeElement, h.opener);
+  assert.equal(root.children.length, 0);
+ });
+}

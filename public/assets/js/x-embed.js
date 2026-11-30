@@ -128,7 +128,13 @@ export function openXEmbed(event, video) {
 	session.timer = setTimeout(() => failed(session), LOAD_TIMEOUT_MS);
 	session.status.textContent = 'Loading the official X embed…';
 	session.retry.hidden = true;
-	session.retry.onclick = () => openXEmbed(event, video);
+	session.retry.onclick = () => {
+		if (active !== session) return;
+		const returnFocus = session.returnFocus;
+		closeXEmbed();
+		openXEmbed(event, video);
+		if (active) active.returnFocus = returnFocus;
+	};
 	document.getElementById('x-broadcast-close').onclick = () => closeXEmbed({ restoreFocus: true });
 	document.getElementById('x-broadcast-source').href = source.url;
 	sourceDetails(session, event, video);
