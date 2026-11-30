@@ -11,6 +11,7 @@ let stationOnly = false;
 let lastStream = null;
 let selectionRevision = 0;
 let preferredStream = null;
+let initialLookupComplete = false;
 let catalogEvents = [];
 let playerRevision = 0;
 const failedSources = new Map();
@@ -204,10 +205,14 @@ async function refreshStream(reason = 'Refreshing stream metadata', showProgress
 	const revision = selectionRevision;
 	const stream = selectedBroadcast?.stream || await getStream(stationOnly ? 'station' : '');
 	if (revision !== selectionRevision) return stream;
+	initialLookupComplete = true;
 	if (!selectedBroadcast) preferredStream = stream;
 	const replaceExpiredManual = !selectedBroadcast && lastStream?.manual
 		&& Date.parse(lastStream.expiresAt) <= Date.now() && canTryStream(preferredStream);
-	showAvailableStream(!replaceExpiredManual);
+	const replaceWithManual = !selectedBroadcast && preferredStream?.manual && canTryStream(preferredStream)
+		&& Date.parse(preferredStream.expiresAt) > Date.now()
+		&& streamKey(preferredStream) !== streamKey(lastStream);
+	showAvailableStream(!(replaceExpiredManual || replaceWithManual));
 	return stream;
 }
 
@@ -262,6 +267,7 @@ export async function initStream() {
 			const revision = selectionRevision;
 			getStream(station ? 'station' : '').then(stream => {
 				if (revision !== selectionRevision) return;
+				initialLookupComplete = true;
 				preferredStream = stream;
 				showAvailableStream(!canTryStream(stream));
 			});
@@ -278,7 +284,7 @@ export async function initStream() {
 				selectedBroadcast.stream.note = 'This source is no longer in the current schedule. Check the broadcaster for updates.';
 			}
 		}
-		showAvailableStream(true);
+		if (initialLookupComplete || selectedBroadcast) showAvailableStream(true);
 	});
 	setInterval(() => {
 		if (document.visibilityState === 'visible') refreshStream('Checking station video', false);

@@ -8,7 +8,7 @@ const video = (id, extra = {}) => ({ videoId: id, url: `https://youtu.be/${id}`,
 	languageName: 'English', coverage: 'official', ...extra });
 const mission = (videos, extra = {}) => ({ id: 'launch:1', title: 'Mission coverage', checkedAt: new Date().toISOString(), videos, ...extra });
 
-async function harness(t, initial = unavailable, apiReady = true) {
+async function harness(t, initial = unavailable, apiReady = true, waitForInitial = true) {
 	const saved = Object.fromEntries(['window', 'document', 'fetch', 'setInterval', 'setTimeout', 'clearTimeout'].map(key => [key, globalThis[key]]));
 	class Element extends EventTarget {
 		children = []; innerHTML = ''; textContent = '';
@@ -27,16 +27,17 @@ async function harness(t, initial = unavailable, apiReady = true) {
 	} };
 	if (apiReady) window.YT = yt;
 	Object.assign(globalThis, { window, document: { getElementById: id => nodes.get(id), createElement: () => new Element(), visibilityState: 'visible' },
-		fetch: async url => {
+		fetch: async (url, options) => {
 			requests.push(url);
-			return Response.json(typeof response === 'function' ? await response(url) : response);
+			return Response.json(typeof response === 'function' ? await response(url, options) : response);
 		},
 		setInterval: callback => { intervals.push(callback); return intervals.length; },
 		setTimeout: callback => { const id = Symbol(); timeouts.set(id, callback); return id; }, clearTimeout: id => timeouts.delete(id) });
 	t.after(() => Object.assign(globalThis, saved));
 	const module = await import(`../assets/js/stream.js?failover=${serial++}`);
-	await module.initStream();
-	return { ...module, nodes, players, loaded, requests, intervals, timeouts,
+	const start = module.initStream();
+	if (waitForInitial) await start;
+	return { ...module, start, nodes, players, loaded, requests, intervals, timeouts,
 		catalog(events) { const event = new Event('iss-events-updated'); event.detail = events; window.dispatchEvent(event); },
 		ready() { window.YT = yt; window.onYouTubeIframeAPIReady(); },
 		respond(value) { response = value; },
@@ -176,3 +177,73 @@ for (const hasReplacement of [true, false]) {
 		if (!hasReplacement) assert.match(h.nodes.get('stream-status').innerHTML, /live status unconfirmed/);
 	});
 }
+
+const manual = (videoId, title = 'Manual mission') => ({ status: 'event', videoId, title, manual: true,
+	expiresAt: new Date(Date.now() + 3600000).toISOString() });
+
+for (const preferred of [
+	{ status: 'live', videoId: 'station0001', title: 'Station camera' },
+	manual('mission0001'),
+	unavailable
+]) {
+	test(`startup catalog waits for the initial ${preferred.status} stream response`, async t => {
+		let finish;
+		const h = await harness(t, () => new Promise(resolve => { finish = resolve; }), true, false);
+		h.catalog([mission([video('coverage001', { startAt: new Date(Date.now() + 3600000).toISOString() })])]);
+		assert.deepEqual(h.loaded, []);
+		finish(preferred);
+		await h.start;
+		assert.deepEqual(h.loaded, [preferred.videoId || 'coverage001']);
+	});
+}
+
+test('an explicit broadcast can play before startup metadata and survives its late response', async t => {
+	let finish;
+	const h = await harness(t, () => new Promise(resolve => { finish = resolve; }), true, false);
+	const event = mission([video('coverage001')]);
+	h.catalog([event]);
+	h.selectBroadcast(event, event.videos[0]);
+	assert.deepEqual(h.loaded, ['coverage001']);
+	finish(manual('mission0001'));
+	await h.start;
+	assert.deepEqual(h.loaded, ['coverage001']);
+});
+
+test('aborted startup metadata releases the catalog fallback', async t => {
+	let abort;
+	const h = await harness(t, (_url, options) => new Promise((_resolve, reject) => {
+		assert.ok(options.signal instanceof AbortSignal);
+		abort = () => reject(new DOMException('Timed out', 'TimeoutError'));
+	}), true, false);
+	h.catalog([mission([video('coverage001')])]);
+	assert.deepEqual(h.loaded, []);
+	abort();
+	await h.start;
+	assert.deepEqual(h.loaded, ['coverage001']);
+});
+
+for (const source of ['station', 'catalog', 'manual']) {
+	test(`a newly published manual event replaces automatic ${source} playback`, async t => {
+		const first = source === 'station' ? { status: 'live', videoId: 'station0001' }
+			: source === 'manual' ? manual('mission0001') : unavailable;
+		const h = await harness(t, first);
+		if (source === 'catalog') h.catalog([mission([video('coverage001')])]);
+		h.respond(manual('mission0002', 'New manual mission'));
+		await h.intervals[0]();
+		await tick();
+		assert.equal(h.loaded.length, 2);
+		assert.equal(h.loaded.at(-1), 'mission0002');
+		assert.equal(h.nodes.get('stream-title').textContent, 'New manual mission');
+	});
+}
+
+test('a manual event published on refresh does not override an explicit broadcast selection', async t => {
+	const h = await harness(t, { status: 'live', videoId: 'station0001' });
+	const event = mission([video('coverage001')]);
+	h.selectBroadcast(event, event.videos[0]);
+	h.respond(manual('mission0002'));
+	await h.intervals[0]();
+	await tick();
+	assert.deepEqual(h.loaded, ['station0001', 'coverage001']);
+	assert.equal(h.nodes.get('stream-title').textContent, event.title);
+});

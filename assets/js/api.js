@@ -44,7 +44,8 @@ export async function fetchJson(url, fallback = null, options = {}) {
 }
 
 export function getStream(view = '') {
-	return fetchJson(view === 'station' ? '/api/stream?view=station' : '/api/stream', FALLBACK_STREAM);
+	return fetchJson(view === 'station' ? '/api/stream?view=station' : '/api/stream', FALLBACK_STREAM,
+		{ signal: AbortSignal.timeout(10000) });
 }
 
 export function getEvents() {
