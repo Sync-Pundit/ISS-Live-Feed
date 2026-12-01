@@ -48,8 +48,9 @@ export function getStream(view = '') {
 		{ signal: AbortSignal.timeout(10000) });
 }
 
-export function getEvents() {
-	return fetchJson('/api/events', { status: 'unavailable', events: [], sources: {}, note: 'Mission schedule temporarily unavailable.' });
+export function getEvents(params = null) {
+	const query = params ? `?${new URLSearchParams(params)}` : '';
+	return fetchJson(`/api/events${query}`, { status: 'unavailable', events: [], sources: {}, note: 'Mission schedule temporarily unavailable.' }, {signal:AbortSignal.timeout(10000)});
 }
 
 export async function getIssState() {
